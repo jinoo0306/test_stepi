@@ -369,7 +369,7 @@ export default function InternalTab({ ctx }: { ctx: Ctx }) {
                 <th className="grp" colSpan={6}>
                   지원자
                 </th>
-                <th className="grp in" colSpan={3}>
+                <th className="grp in" colSpan={4}>
                   일치 내부직원
                 </th>
                 <th style={{ width: 150 }}>판정</th>
@@ -382,7 +382,8 @@ export default function InternalTab({ ctx }: { ctx: Ctx }) {
                 <th style={{ minWidth: 130 }}>학과(전공)</th>
                 <th style={{ width: 84 }}>지도교수</th>
                 <th style={{ width: 84 }}>성명</th>
-                <th style={{ minWidth: 150 }}>소속부서</th>
+                <th style={{ minWidth: 140 }}>학교</th>
+                <th style={{ minWidth: 130 }}>학과(전공)</th>
                 <th style={{ width: 60 }}>학위</th>
                 <th style={{ width: 150 }}>{df.head("how", "일치 항목")}</th>
               </tr>
@@ -397,7 +398,10 @@ export default function InternalTab({ ctx }: { ctx: Ctx }) {
                   <td style={{ whiteSpace: "pre-line" }}>{d.major}</td>
                   <td>{d.prof}</td>
                   <td className="nm">{d.staff}</td>
-                  <td>{d.staffDept}</td>
+                  {/* 12/7 기관 요청: 소속부서 대신 학교·학과(전공). 12/9 전 검토는 직원 학교가 없어 지원자 학교(같은 학교끼리만 일치),
+                      학과는 일치 근거에 남은 직원 전공명으로 보임 */}
+                  <td>{d.staffSchool || d.school}</td>
+                  <td style={{ whiteSpace: "pre-line" }}>{d.staffMajor || d.major_match?.staff_major || "-"}</td>
                   <td>{d.staffDeg}</td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     <span className="yes2">{d.ai_confirmed ? "AI 비교 후 담당자 확정" : "학교·학과·지도교수 일치"}</span>

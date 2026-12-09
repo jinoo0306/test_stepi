@@ -917,6 +917,10 @@ export interface PrelimWorkRow {
 export interface PrelimDegreeRow {
   id: string; no: string; name: string; deg: string; school: string; major: string;
   prof: string; staff: string; staffDept: string; staffDeg: string;
+  /** 일치 내부직원의 학교·학과(전공). 12/9 이전에 만든 검토에는 없음 */
+  staffSchool?: string; staffMajor?: string;
+  /** 전공 일치 근거(서버 저장값). 직원 쪽 전공명이 들어 있음 */
+  major_match?: { staff_major?: string } | null;
   /** 담당자가 전공명 AI 비교에서 확정한 줄 */
   ai_confirmed?: boolean;
 }
