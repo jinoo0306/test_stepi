@@ -356,14 +356,14 @@ export function RiskList({ risks, risksError, onLog }: {
   return (
     <section data-risk-list className="mt-8">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="유형">
+        <div className="inline-flex rounded-lg border border-[var(--line-strong)] overflow-hidden" role="group" aria-label="유형">
           {[null, ...kinds].map((k) => (
             <button
               key={k ?? "all"}
               type="button"
               aria-pressed={kind === k}
               onClick={() => pickKind(k)}
-              className={`h-9 px-3.5 rounded-full border text-[14px] transition ${kind === k ? "bg-[var(--ink)] border-[var(--ink)] text-white font-semibold" : "bg-[var(--paper)] border-[var(--line-strong)] text-[var(--ink-2)] hover:bg-[var(--bg-2)]"}`}
+              className={`px-3.5 h-9 text-[14px] border-l border-[var(--line)] first:border-l-0 transition ${kind === k ? "bg-[var(--ink)] text-white font-semibold" : "bg-[var(--paper)] text-[var(--ink-2)] hover:bg-[var(--bg-2)]"}`}
             >
               {k ?? "전체"} <span className="tabular-nums">{k ? `${risks.filter((r) => kindOf(r) === k).length}건${more}` : riskCount(risks)}</span>
             </button>
@@ -384,10 +384,10 @@ export function RiskList({ risks, risksError, onLog }: {
                   data-risk-item
                   aria-current={item === cur}
                   onClick={() => setAt(idx)}
-                  className={`w-full text-left flex items-center justify-between gap-3 px-4 py-3 transition ${item === cur ? "bg-[var(--bg-2)] ring-1 ring-inset ring-[var(--ink)]" : "hover:bg-[var(--bg-2)]"}`}
+                  className={`w-full text-left flex items-center justify-between gap-3 px-4 py-3 text-[var(--ink)] focus-visible:outline-offset-[-2px] transition ${item === cur ? "bg-[var(--bg-2)]" : "hover:bg-[var(--bg-2)]/60"}`}
                 >
                   <div className="min-w-0">
-                    <div className="tabular-nums text-[14.5px] font-semibold text-[var(--ink)] truncate">{item.applicant_id}</div>
+                    <div className="tabular-nums text-[14.5px] font-semibold truncate">{item.applicant_id}</div>
                     <div className="tabular-nums text-[12px] text-[var(--ink-soft)] truncate">{item.request_id || item.job_id}</div>
                   </div>
                   <span className="shrink-0 text-[13px] font-semibold text-[var(--bad)] tabular-nums">{shortLabel(item)}</span>
@@ -491,7 +491,7 @@ function Marked({ text, misses }: { text: string; misses: string[] }) {
     <>
       {text.split(re).map((part, i) =>
         i % 2 === 1 ? (
-          <span key={i} data-miss className="font-semibold text-[var(--bad)] underline decoration-dashed decoration-[var(--bad)] underline-offset-4">
+          <span key={i} data-miss className="whitespace-nowrap font-semibold text-[var(--bad)] underline decoration-dashed decoration-[var(--bad)] underline-offset-4">
             {part}<sup className="ml-0.5 text-[10.5px] font-semibold no-underline">원문에 없음</sup>
           </span>
         ) : part,
@@ -568,6 +568,12 @@ function Trend({ data, card, height, note }: { data: TuringMetricsResponse; card
   const values = series(data, card.id);
   const points = data.jobs.map((j, i) => ({ i, t: Date.parse(j.created_at), name: j.request_id || j.job_id, value: values[i] }));
   const missing = points.filter((p) => p.value == null).length;
+  // 퍼센트 지표는 5 단위 눈금으로 100 을 넘지 않게 함
+  const nums = values.filter((v): v is number => v != null);
+  const pct = card.unit === "%" && nums.length > 0;
+  const lo = pct ? Math.max(0, Math.floor((Math.min(...nums) - 1) / 5) * 5) : 0;
+  const hi = pct ? Math.min(100, Math.ceil((Math.max(...nums) + 1) / 5) * 5) : 0;
+  const step = hi - lo > 40 ? 10 : 5;
   return (
     <>
       <div style={{ height }}>
@@ -575,7 +581,14 @@ function Trend({ data, card, height, note }: { data: TuringMetricsResponse; card
           <LineChart data={points} margin={{ top: 10, right: 16, bottom: 0, left: 0 }}>
             <CartesianGrid stroke="#E5E5EA" vertical={false} />
             <XAxis dataKey="i" tickFormatter={(i: number) => day(points[i]?.t)} interval="preserveStartEnd" minTickGap={16} tick={{ fontSize: 12, fill: "#5A5A66" }} tickLine={false} />
-            <YAxis domain={["auto", "auto"]} tick={{ fontSize: 12, fill: "#5A5A66" }} width={48} tickLine={false} axisLine={false} />
+            <YAxis
+              domain={pct ? [lo, hi] : ["auto", "auto"]}
+              ticks={pct ? Array.from({ length: Math.floor((hi - lo) / step) + 1 }, (_, k) => lo + k * step) : undefined}
+              tick={{ fontSize: 12, fill: "#5A5A66" }}
+              width={48}
+              tickLine={false}
+              axisLine={false}
+            />
             <Tooltip
               labelFormatter={(_, p) => (p?.[0] ? `${p[0].payload.name} · ${day(p[0].payload.t)}` : "")}
               formatter={(v) => [fmtValue({ value: typeof v === "number" ? v : null, unit: card.unit }), card.name]}

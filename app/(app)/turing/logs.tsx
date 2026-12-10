@@ -85,7 +85,7 @@ export default function LogTab({ data, pick }: { data: TuringMetricsResponse | n
   return (
     <section className="mt-8">
       <div className="flex flex-wrap items-center gap-3 mb-4">
-        <div className="inline-flex gap-2" role="group" aria-label="기록 거르기">
+        <div className="inline-flex rounded-lg border border-[var(--line-strong)] overflow-hidden" role="group" aria-label="기록 거르기">
           {[{ off: false, label: "전체", n: items?.length }, { off: true, label: "실패", n: items ? failed : undefined }].map((c) => (
             <button
               key={c.label}
@@ -93,7 +93,7 @@ export default function LogTab({ data, pick }: { data: TuringMetricsResponse | n
               data-log-chip
               aria-pressed={onlyFailed === c.off}
               onClick={() => setOnlyFailed(c.off)}
-              className={`h-9 px-3.5 rounded-full border text-[14px] transition ${onlyFailed === c.off ? "bg-[var(--ink)] border-[var(--ink)] text-white font-semibold" : "bg-[var(--paper)] border-[var(--line-strong)] text-[var(--ink-2)] hover:bg-[var(--bg-2)]"}`}
+              className={`px-3.5 h-9 text-[14px] border-l border-[var(--line)] first:border-l-0 transition ${onlyFailed === c.off ? "bg-[var(--ink)] text-white font-semibold" : "bg-[var(--paper)] text-[var(--ink-2)] hover:bg-[var(--bg-2)]"}`}
             >
               {c.label} <span className="tabular-nums">{c.n ?? "-"}</span>
             </button>
