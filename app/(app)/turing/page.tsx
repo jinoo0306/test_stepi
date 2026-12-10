@@ -10,7 +10,7 @@ export default async function TuringPage({
   const { tab, period } = await searchParams;
   return (
     <TuringMonitor
-      initialTab={tab === "history" || tab === "metrics" || tab === "risks" ? tab : "overview"}
+      initialTab={tab === "history" || tab === "metrics" || tab === "risks" || tab === "logs" ? tab : "overview"}
       initialPeriod={period === "30d" || period === "all" ? period : "90d"}
     />
   );

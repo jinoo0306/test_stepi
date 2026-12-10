@@ -423,6 +423,23 @@ export interface TuringRiskItem {
   generated_excerpt: string;
 }
 
+// INFLOG-001 추론 기록 한 건(모델 요청 한 번). 기관 백엔드에만 있음, 연구실은 404
+export interface InferenceLog {
+  id: number;
+  created_at: string;
+  duration_ms: number;
+  stage: string;
+  attempt: number;
+  model: string | null;
+  prompt_version: string | null;
+  input: string;
+  output: string | Record<string, unknown> | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  status: "ok" | "error";
+  error: string | null;
+}
+
 export interface TuringRiskResponse {
   generated_at: string;
   window: { jobs: number; period: TuringPeriod | null; job_id?: string | null };
@@ -619,6 +636,10 @@ export const api = {
   getTuringMetrics: (period: TuringPeriod = "90d") => http<TuringMetricsResponse>(`/turing/metrics?period=${period}`),
   getTuringRisks: (period: TuringPeriod = "90d", maxItems = 8) =>
     http<TuringRiskResponse>(`/turing/hallucination-risks?period=${period}&max_items=${maxItems}`),
+  getInferenceLogs: (jobId: string, applicantId: string) =>
+    http<{ items: InferenceLog[]; total: number }>(
+      `/analysis-jobs/${encodeURIComponent(jobId)}/inference-logs?applicant_id=${encodeURIComponent(applicantId)}`,
+    ),
   listJobs: (params?: { limit?: number; offset?: number; status?: string; trashed?: boolean }) => {
     const qs = new URLSearchParams();
     if (params?.limit != null) qs.set("limit", String(params.limit));

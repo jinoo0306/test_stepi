@@ -6,11 +6,12 @@ import PageHeader from "@/components/page-header";
 import { failReason, api, type TuringMetricsResponse, type TuringPeriod, type TuringRiskResponse } from "@/lib/api";
 import Overview, { AllMetrics, RiskList, RISK_LIMIT } from "./overview";
 import JobHistory from "./job-history";
+import LogTab, { type LogPick } from "./logs";
 
 // 기간 전체를 다시 세므로(90일 약 1초) 예전 10초보다 길게 둠
 const REFRESH_MS = 60000;
 
-type Tab = "overview" | "metrics" | "risks" | "history";
+type Tab = "overview" | "metrics" | "risks" | "history" | "logs";
 type Slot<T> = { data: T | null; error: string | null; at: Date | null };
 const EMPTY_SLOT = { data: null, error: null, at: null };
 
@@ -19,6 +20,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "metrics", label: "전체 지표" },
   { key: "risks", label: "검수 권장" },
   { key: "history", label: "평가 내역" },
+  { key: "logs", label: "로그" },
 ];
 const PERIODS: { key: TuringPeriod; label: string }[] = [
   { key: "30d", label: "최근 30일" },
@@ -31,8 +33,10 @@ const clock = (d: Date) => d.toLocaleTimeString("ko-KR", { hour: "2-digit", minu
 export default function TuringMonitor({ initialTab, initialPeriod }: { initialTab: Tab; initialPeriod: TuringPeriod }) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [period, setPeriod] = useState<TuringPeriod>(initialPeriod);
-  // 추이 그래프 지표. 전체 지표에서 줄을 누르면 바꾸고 개요로 감
+  // 개요 추이 그래프 지표
   const [metric, setMetric] = useState("G08");
+  // 검수 권장의 "이 건 로그" 로 고른 분석·지원자. 바뀌면 로그 탭을 새로 그림
+  const [logPick, setLogPick] = useState<LogPick | null>(null);
   // 두 요청을 따로 들고 있어야 한쪽만 실패해도 다른 쪽 결과를 정상처럼 섞어 보이지 않음
   const [m, setM] = useState<Slot<TuringMetricsResponse>>(EMPTY_SLOT);
   const [r, setR] = useState<Slot<TuringRiskResponse>>(EMPTY_SLOT);
@@ -143,6 +147,11 @@ export default function TuringMonitor({ initialTab, initialPeriod }: { initialTa
             className={`h-12 px-5 -mb-px text-[16px] border-b-[3px] transition ${t.key === tab ? "border-[var(--ink)] text-[var(--ink)] font-semibold" : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"}`}
           >
             {t.label}
+            {t.key === "risks" && risks && (
+              <span className="ml-1.5 text-[13px] font-semibold tabular-nums text-[var(--ink-muted)]">
+                {risks.length}건{risks.length >= RISK_LIMIT && " 이상"}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -162,19 +171,20 @@ export default function TuringMonitor({ initialTab, initialPeriod }: { initialTa
       {tab === "overview" && (
         <Overview data={data} state={state} risks={risks} risksError={r.error} onMore={() => pickTab("risks")} metric={metric} setMetric={setMetric} />
       )}
-      {tab === "metrics" && (
-        <AllMetrics
-          data={data}
-          state={state}
-          onPick={(id) => {
-            setMetric(id);
-            pickTab("overview");
+      {tab === "metrics" && <AllMetrics data={data} state={state} />}
+      {tab === "risks" && (
+        <RiskList
+          risks={risks}
+          risksError={r.error}
+          onLog={(job, applicant) => {
+            setLogPick({ job, applicant });
+            pickTab("logs");
             window.scrollTo(0, 0);
           }}
         />
       )}
-      {tab === "risks" && <RiskList risks={risks} risksError={r.error} />}
       {tab === "history" && <JobHistory data={data} state={state} />}
+      {tab === "logs" && <LogTab key={logPick ? `${logPick.job}:${logPick.applicant}` : "none"} data={data} pick={logPick} />}
     </div>
   );
 }
