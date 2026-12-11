@@ -332,7 +332,9 @@ html:has(.prelim) { scrollbar-gutter: stable; }
 .prelim .vw-nav .jbtn[aria-disabled=true] { opacity: .4; cursor: not-allowed; background: #fff; }
 .prelim .seg2 { display: flex; }
 .prelim .seg2 button { min-height: 40px; padding: 0 14px; font-size: 14.5px; background: #fff; border: 1px solid var(--line-strong); margin-right: -1px; }
-.prelim .seg2 button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.prelim .seg2 button[aria-pressed=true] { position: relative; background: var(--ink); border-color: var(--ink); color: #fff; }
+/* 건수 글 폭이 바뀌어도 앞의 필터 버튼이 옆으로 밀리지 않게 자리를 잡아 둠 */
+.prelim .hdtools > .seg2 ~ .hint { min-width: 9.7em; font-variant-numeric: tabular-nums; }
 .prelim .vw-body { padding: 24px; overflow-y: auto; background: var(--surface); display: grid; gap: 16px; }
 .prelim .pg { background: #fff; border: 1px solid var(--line); padding: 28px 32px; display: grid; gap: 12px; }
 .prelim .pg.hit { border: 2px solid var(--red); }
@@ -349,7 +351,7 @@ html:has(.prelim) { scrollbar-gutter: stable; }
 .prelim .pgimg .hl { position: absolute; box-sizing: border-box; background: rgba(255, 200, 0, .38); border: 2px solid var(--orange); pointer-events: none; }
 .prelim .stageseg { display: flex; flex-wrap: wrap; gap: 0; }
 .prelim .stageseg button { min-height: 44px; padding: 0 18px; font-size: 15.5px; background: #fff; border: 1px solid var(--line-strong); margin-right: -1px; }
-.prelim .stageseg button[aria-pressed=true] { background: var(--navy); border-color: var(--navy); color: #fff; }
+.prelim .stageseg button[aria-pressed=true] { position: relative; background: var(--navy); border-color: var(--navy); color: #fff; }
 .prelim .outbtns { display: flex; gap: 4px; flex-wrap: wrap; }
 .prelim .outbtn { min-height: 30px; padding: 0 8px; font-size: 13.5px; border: 1px solid var(--line-strong); background: #fff; white-space: nowrap; }
 .prelim .outbtn[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
