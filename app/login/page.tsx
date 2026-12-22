@@ -286,16 +286,6 @@ function LoginInner() {
               {loading ? "확인 중" : changing ? "비밀번호 바꾸기" : coding ? "확인" : "로그인"}
             </button>
           </form>
-
-          <p className="mt-7 border-t border-[var(--line)] pt-5 text-[14px] leading-[1.7] text-[var(--ink-muted)]">
-            본 시스템은 채용 의사결정의 보조 지표로 사용되며,
-            <br />
-            최종 판단은 면접관이 합니다.
-            <br />
-            본 시스템은 권한이 부여된 사용자만 이용할 수 있습니다.
-            <br />
-            비밀번호 분실 시 시스템 관리자에게 문의해 주십시오.
-          </p>
         </section>
       </div>
     </main>
