@@ -155,11 +155,11 @@ function LoginInner() {
         <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: `url(${loginBg.src})` }} />
       </div>
 
-      <header className="relative z-10 px-6 sm:px-10 lg:px-16 pt-6 sm:pt-8">
+      <header className="relative z-10 px-6 sm:px-10 lg:px-16 pt-5">
         <StepiLogo size={56} />
       </header>
 
-      <div className="relative z-10 mx-auto flex w-full max-w-[1120px] flex-1 flex-col justify-center gap-10 px-6 pb-12 sm:px-10 lg:flex-row lg:items-center lg:gap-16 xl:gap-24">
+      <div className="relative z-10 mx-auto flex w-full max-w-[1120px] flex-1 flex-col justify-center gap-10 px-6 pb-6 sm:px-10 lg:flex-row lg:items-center lg:gap-16 xl:gap-24">
         <div className="hidden lg:block">
           {/* 제목은 그림의 윤곽을 딴 글자. 원본과 스크립트는 저장소 밖 stepi 루트 design/로그인제목글자-20261222/ */}
           <h1>
@@ -180,7 +180,7 @@ function LoginInner() {
         <section ref={cardRef} className="w-full max-w-[420px] break-keep self-center transition-[margin] duration-200 motion-reduce:transition-none rounded-2xl border border-white/70 bg-white/90 p-8 shadow-[0_24px_60px_-20px_rgba(27,26,64,0.35)] sm:p-10 lg:self-auto">
           <h1 className="mb-1 text-[15px] font-semibold text-[var(--p-500)] lg:hidden">AI 채용지원 시스템</h1>
           <h2 className="text-[26px] font-bold text-[var(--ink)]">로그인</h2>
-          <p className={`mt-2 mb-7 whitespace-pre-line text-[16px] leading-[1.7] ${out && !step ? "text-[var(--bad)]" : "text-[var(--ink-muted)]"}`}>
+          <p className={`mt-2 mb-5 whitespace-pre-line text-[16px] leading-[1.7] ${out && !step ? "text-[var(--bad)]" : "text-[var(--ink-muted)]"}`}>
             {changing
               ? `${reason === "expired"
                   ? "비밀번호를 변경한 지 90일이 지났습니다."
@@ -194,7 +194,7 @@ function LoginInner() {
                 : "인사팀에 공유된 비밀번호를 입력해 주십시오.")}
           </p>
 
-          <form onSubmit={submit} className="space-y-5">
+          <form onSubmit={submit} className="space-y-4">
             {enroll && (
               <div className="space-y-3">
                 {/* eslint-disable-next-line @next/next/no-img-element -- 서버가 만든 SVG 데이터 주소 */}
@@ -280,7 +280,7 @@ function LoginInner() {
 
             <button
               type="submit"
-              className="btn-primary w-full"
+              className="btn-primary w-full py-[calc(0.78rem+1px)]!"
               disabled={loading || accountLogin === null}
             >
               {loading ? "확인 중" : changing ? "비밀번호 바꾸기" : coding ? "확인" : "로그인"}
