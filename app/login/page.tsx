@@ -161,10 +161,10 @@ function LoginInner() {
 
       <div className="relative z-10 mx-auto flex w-full max-w-[1120px] flex-1 flex-col justify-center gap-10 px-6 pb-12 sm:px-10 lg:flex-row lg:items-center lg:gap-16 xl:gap-24">
         <div className="hidden lg:block">
-          {/* 제목은 로고 한글 짜임을 따라 그린 글자. 만든 스크립트는 저장소 밖 stepi 루트 design/로그인-20261203/ */}
+          {/* 제목은 그림의 윤곽을 딴 글자. 원본과 스크립트는 저장소 밖 stepi 루트 design/로그인제목글자-20261222/ */}
           <h1>
             {/* eslint-disable-next-line @next/next/no-img-element -- 고정 SVG 한 장 */}
-            <img src={loginTitle.src} alt="AI 채용지원 시스템" width={loginTitle.width} height={loginTitle.height} className="h-[60px] w-auto xl:h-[69px]" />
+            <img src={loginTitle.src} alt="AI 채용지원 시스템" width={loginTitle.width} height={loginTitle.height} className="h-[58px] w-auto xl:h-[67px]" />
           </h1>
           <span aria-hidden className="mt-6 flex gap-[7px]">
             <i className="size-2 rounded-full bg-[var(--s-500)]" />
