@@ -14,6 +14,7 @@ const ALLOWED = [
   /^\/analysis-jobs\/[^/]+\/applicants-report\/[^/]+\.zip$/,
   /^\/prelim\/reference\/export\.xlsx$/,
   /^\/prelim\/results\/[^/]+\/export\/[^/]+$/,
+  /^\/prelim\/results\/[^/]+\/export-all\.zip$/,
   /^\/prelim\/results\/[^/]+\/attach\/[^/]+(\/page\/\d+)?$/,
 ];
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SESSION_COOKIE, SESSION_TIME_COOKIE, readSession, secureCookie, verifySession, writeSession } from "./lib/auth";
+import { SESSION_COOKIE, SESSION_TIME_COOKIE, readSession, reviewerMayOpen, secureCookie, verifySession, writeSession } from "./lib/auth";
 
 const PUBLIC_PATHS = ["/login", "/api/login", "/api/logout"];
 
@@ -19,13 +19,22 @@ export async function proxy(req: NextRequest) {
   }
   const s = await readSession(token, secret);
   if (!s || s.exp * 1000 < Date.now()) {
+    const reason = s ? (s.exp >= s.abs ? "max" : "idle") : null;
+    // 바꾸는 /api/ 요청을 로그인 화면으로 넘기면 브라우저가 POST /login 으로 따라가 405 가 됨. 401 과 까닭으로 돌려줌
+    if (pathname.startsWith("/api/") && req.method !== "GET")
+      return NextResponse.json({ detail: "로그인이 필요합니다. 다시 로그인해 주십시오.", reason }, { status: 401 });
     const url = req.nextUrl.clone();
     url.pathname = "/login";
     // 돌아갈 화면은 ? 뒤까지 담음. /api/ 는 화면이 아니라 next 없이 기본 화면으로 보냄
     url.search = "";
     if (!pathname.startsWith("/api/")) url.searchParams.set("next", pathname + req.nextUrl.search);
-    if (s) url.searchParams.set("reason", s.exp >= s.abs ? "max" : "idle");
+    if (reason) url.searchParams.set("reason", reason);
     return NextResponse.redirect(url);
+  }
+  if (s.reviewer && !reviewerMayOpen(pathname)) {
+    if (pathname.startsWith("/api/")) return NextResponse.json({ detail: "이 계정으로는 볼 수 없는 화면입니다.", code: "reviewer_forbidden" }, { status: 403 });
+    // 로그인 뒤 기본 화면(/prelim)으로 온 것은 알리지 않음
+    return NextResponse.redirect(new URL(pathname === "/" || pathname === "/prelim" ? "/jobs" : "/jobs?denied=1", req.nextUrl));
   }
   const res = NextResponse.next();
   // 활동이면 무활동 시간을 다시 셈: 주소창·새로고침으로 연 화면, 화면이 알린 조작(x-user-activity), /api/ 의 바꾸는 요청(일괄 PDF 등).
@@ -36,7 +45,7 @@ export async function proxy(req: NextRequest) {
   const page = dest === "document" || (dest === null && req.method === "GET" && (req.headers.get("accept") ?? "").includes("text/html"));
   // 무활동 마감이 없는 세션(일괄 PDF 변환기)은 무활동 마감이 있는 것으로 바꿔 쓰지 않음
   if (action || page || req.headers.get("x-user-activity") === "1") {
-    if (s.exp < s.abs) await writeSession(res, secret, s.abs, s.account);
+    if (s.exp < s.abs) await writeSession(res, secret, s.abs, s.account, s.reviewer);
     // 최대 마감에 닿은 세션도 화면이 남은 시간을 바로 세도록 쓴 시각만 새로 씀
     else res.cookies.set(SESSION_TIME_COOKIE, `${s.exp}.${s.abs}.${Math.floor(Date.now() / 1000)}`, { sameSite: "lax", secure: secureCookie(), path: "/" });
   }

@@ -114,14 +114,16 @@ function toSegments(
         : [c.start_date, c.end_date];
     const start = parseDate(rawStart);
     if (start === null) continue;
+    // "재직중"·"현재" 종료는 지금 다니는 것으로 봄(timeline-section.tsx 와 같은 기준)
+    const ongoing = typeof rawEnd === "string" && /재직|현재/.test(rawEnd);
     car.push({
       label: [c.company, c.title].filter(Boolean).join(" "),
       short: c.title || c.company,
       org: c.company,
       detail: [c.department, c.employment_type].filter(Boolean).join(" · "),
       start,
-      end: parseDate(rawEnd),
-      badEnd: !!rawEnd && parseDate(rawEnd) === null,
+      end: ongoing ? null : parseDate(rawEnd),
+      badEnd: !ongoing && !!rawEnd && parseDate(rawEnd) === null,
     });
   }
 
@@ -361,7 +363,7 @@ export default function TimelineBar({
   const current = car.filter(working).sort((a, b) => b.start - a.start)[0];
   const lastEnd = car.reduce<number | null>((m, s) => (s.end !== null && (m === null || s.end > m) ? s.end : m), null);
   const kpis: [string, string, string][] = [
-    ["총 경력", carMonths ? lengthLabel(carMonths) : "없음", car.length ? `${new Set(car.map((s) => s.org)).size}곳` : "기재된 경력 없음"],
+    ["총 경력", carMonths ? lengthLabel(carMonths) : car.length ? "-" : "없음", car.length ? `${new Set(car.map((s) => s.org)).size}곳` : "기재된 경력 없음"],
     ["학업 기간", eduMonths ? lengthLabel(eduMonths) : "없음", eduKnown.length ? `${eduKnown.length}개 과정` : ""],
     [
       "최종 학력",

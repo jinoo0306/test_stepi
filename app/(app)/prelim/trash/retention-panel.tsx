@@ -11,12 +11,10 @@ import {
   type PrelimRetentionRun,
 } from "@/lib/api";
 import { useFocusTrap } from "@/lib/use-focus-trap";
+import { formatStamp } from "@/lib/format-date";
 import { Bar, Skeleton, SkeletonCells } from "@/components/page-skeleton";
 
 type Msg = { ok: boolean; text: string } | null;
-
-// 서버가 준 "2026-10-15T10:20:30" 을 "2026-10-15 10:20" 으로만 바꿔 보임
-const stamp = (s: string) => s.replace("T", " ").slice(0, 16);
 
 /** 영구 삭제 확인 창. 엑셀 업로드 미리보기 창과 같은 모양, 배경을 눌러도 닫지 않음 */
 function ConfirmDelete({ count, onCancel, onConfirm }: { count: number; onCancel: () => void; onConfirm: () => void }) {
@@ -171,8 +169,8 @@ export default function RetentionPanel() {
       ) : (
         <dl className="grid grid-cols-2 lg:grid-cols-5 gap-px bg-[var(--line)] border border-[var(--line)]">
           {[
-            ["기준일", preview.base_date, "시스템 기준 오늘"],
-            ["경계일", preview.cutoff, "이 날짜보다 앞선 회차가 대상이며 당일 회차는 유지"],
+            ["기준일", formatStamp(preview.base_date), "시스템 기준 오늘"],
+            ["경계일", formatStamp(preview.cutoff), "이 날짜보다 앞선 회차가 대상이며 당일 회차는 유지"],
             ["삭제 대상", `${preview.count}건`, "외부위원 회차"],
             ["유지하는 내부위원 회차", `${preview.excluded_internal}건`, "경계일 전이라도 유지"],
             [
@@ -245,7 +243,7 @@ export default function RetentionPanel() {
                   <tr key={r.id}>
                     <td>{r.recruitment ?? ""}</td>
                     <td>{r.stage ?? ""}</td>
-                    <td className="mono">{r.held_on}</td>
+                    <td className="mono">{formatStamp(r.held_on)}</td>
                     <td className="nm">{r.name}</td>
                   </tr>
                 ))}
@@ -281,9 +279,9 @@ export default function RetentionPanel() {
             <tbody>
               {!history ? <SkeletonCells rows={3} cols={4} /> : history.map((h) => (
                 <tr key={h.id}>
-                  <td className="mono">{stamp(h.run_at)}</td>
-                  <td className="mono">{h.base_date}</td>
-                  <td className="mono">{h.cutoff}</td>
+                  <td className="mono">{formatStamp(h.run_at)}</td>
+                  <td className="mono">{formatStamp(h.base_date)}</td>
+                  <td className="mono">{formatStamp(h.cutoff)}</td>
                   <td className="tabular-nums">{h.deleted_count}건</td>
                 </tr>
               ))}

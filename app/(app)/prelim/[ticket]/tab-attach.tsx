@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
-import { hasHangul, downloadUrl, type PrelimAttachItem, type PrelimResult, type PrelimVerdict } from "@/lib/api";
+import { hasHangul, downloadUrl, type PrelimAttachItem, type PrelimResult, type PrelimUnreadRow, type PrelimVerdict } from "@/lib/api";
 import {
   browseZip,
   isPaused,
@@ -13,17 +14,30 @@ import {
   useAttachUpload,
   type ZipHandle,
 } from "../attach-upload";
-import { Fold, XBtn, shownNo } from "./parts";
+import { Fold, XBtn, shownNo, tabsH } from "./parts";
 import type { Ctx } from "./result-view";
 import { useColFilter } from "./col-filter";
 
 export const pageLabel = (a: PrelimAttachItem) =>
   a.is_image ? "표지" : a.hits.length ? a.hits.map((n) => `${n}p`).join(", ") : "파일명";
+/** 위배 종류의 기본값. 접힌 지원자 줄에서는 세지 않음 */
+const NAME_MATCH = "성명 매칭";
+/** 직접 봐야 해서 위배 종류 가운데 이것만 칠함 */
+const HAND_MASK = "수기 마스킹";
+/** 위배 종류 열 값. 판정이 아니라 검출 성격이라 담당자가 판정을 바꿔도 시스템 제안 사유를 그대로 씀 */
+const kindOf = (a: PrelimAttachItem) =>
+  a.hand_mask ? HAND_MASK : a.suggested?.reason?.trim() || (a.in_filename || a.hits.length === 0 ? "파일명" : NAME_MATCH);
+/** 접힌 지원자 줄 종류 순서. 여기에 없는 값은 나온 순서대로 뒤에 */
+const KIND_ORDER = [HAND_MASK, "파일명", "다중 성명 나열", "가림 확인", "텍스트 확인 결과 성명 미검출"];
 const IMAGE_RE = /\.(jpe?g|png|bmp|tiff?|gif)$/i;
 /** 쪽 그림을 보여 줄 수 있는 형식(pdf, 이미지). docx·hwp 는 발췌 문장만 */
 export const canRender = (a: { file: string }) => /\.pdf$/i.test(a.file) || IMAGE_RE.test(a.file);
-/** 확인하지 못한 파일 가운데 보관된 것(원본 보기·다운로드용) */
-type UnreadFile = { id: string; no: string; name: string; cat: string; file: string; path: string; total: number };
+/** 확인하지 못한 파일 줄을 판정 버튼·보기 창이 쓰는 첨부 항목 모양으로 */
+export const unreadItem = (r: PrelimUnreadRow): PrelimAttachItem => ({
+  id: r.id, no: r.no, name: r.name, cat: r.cat, file: r.file, total: r.total, lang: "", match: "", hits: [], snip: "",
+});
+/** 보관된 원본이 있고 쪽 그림을 그릴 수 있는 줄만 전체 보기 */
+const canPeek = (r: PrelimUnreadRow) => r.stored && r.total > 0 && canRender(r);
 export const attachPageUrl = (ticket: string, id: string, n: number) =>
   downloadUrl(`/prelim/results/${encodeURIComponent(ticket)}/attach/${encodeURIComponent(id)}/page/${n}`);
 export const langLabel = (a: PrelimAttachItem) => `${a.lang}(${a.match})`;
@@ -41,7 +55,7 @@ export function attText(st: { value?: string; reason?: string | null }) {
   if (!st.value) return { cls: "non", t: "미판정" };
   if (st.value === "confirm") return { cls: "v", t: "위배" };
   if (st.value === "hold") return { cls: "hd", t: "보류" };
-  return { cls: "ok", t: `위배 아님(${st.reason || "사유 입력 필요"})` };
+  return { cls: "ok", t: st.reason?.trim() ? `위배 아님(${st.reason})` : "위배 아님" };
 }
 
 // 접힌 지원자 줄의 판정 합계. 판정 버튼과 같은 말
@@ -336,10 +350,11 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
   const current = viewing ? attach.find((a) => a.id === viewing.id) : null;
   const status = data.attach_status;
   const up = useAttachUpload(ticket);
-  // 열지 못했거나 일부만 확인한 파일. '경로 (이유)' 글
-  const unread = (status === "done" && (data.view as { attach_unreadable?: string[] }).attach_unreadable) || [];
-  const unreadFiles = (data.view as { attach_unread_files?: UnreadFile[] }).attach_unread_files || [];
-  const [peek, setPeek] = useState<{ f: UnreadFile; why: string } | null>(null);
+  // 열지 못했거나 일부만 확인한 파일. 줄·판정 대상은 서버 계산(derive)을 그대로 씀
+  const unread = (status === "done" && derived.attach_unread) || [];
+  const peekable = unread.filter(canPeek);
+  const [peekId, setPeekId] = useState<string | null>(null);
+  const peek = peekable.find((r) => r.id === peekId) ?? null;
 
   // 사유는 입력 즉시 화면에 반영하고, 입력이 멈추거나 칸을 벗어나면 저장함
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -388,7 +403,7 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
         delete sent.current[id];
         if (!timers.current[id]) markSave(id, ok ? "saved" : "error");
         const item = attach.find((x) => x.id === id);
-        if (ok && text.trim() && item) closeIfDone(item);
+        if (ok && item) closeIfDone(item);
         // 입력이 멈춘 뒤에만 비움. 성공이면 서버 값과 같고, 실패면 서버 값으로 되돌아감
         if (!timers.current[id]) dropDraft(id);
       });
@@ -412,11 +427,13 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
     const draft = drafts[a.id];
     return saved.value === "dismiss" && draft !== undefined ? { ...saved, reason: draft } : saved;
   };
-  // 판정 완료로 치는 건: 위배, 사유까지 저장된 문제 없음. 보류는 아직 끝나지 않은 것
+  // 판정 완료로 치는 건: 위배, 문제 없음(사유는 선택). 보류는 아직 끝나지 않은 것
   const settled = (a: PrelimAttachItem) => {
     const st = attachState(a, verdicts.attach);
-    return st.value === "confirm" || (st.value === "dismiss" && !!st.reason?.trim());
+    return st.value === "confirm" || st.value === "dismiss";
   };
+  // 그 지원자의 확인하지 못한 파일까지 모두 끝났는지(줄 접기·다음 지원자 찾기)
+  const unreadDone = (no: string) => unread.every((r) => r.no !== no || !r.judge || settled(unreadItem(r)));
   const fileBtns = (a: PrelimAttachItem) => (
     <div className="jbtns">
       <button className="jbtn" type="button" onClick={() => setViewing({ id: a.id, mode: "hit" })}>
@@ -439,19 +456,12 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
       flushReason(a.id);
       dropDraft(a.id);
       const next = st.value === val ? (a.suggested ? "none" : null) : val;
-      setLastNo(a.no);
       void judge("attach", a.id, next, next === "dismiss" ? (saved.reason ?? null) : null).then((ok) => {
         // 보기 창 안에서 한 판정은 창 뒤 표를 움직이지 않음
         if (!ok || inViewer) return;
         // 위배를 하나라도 확정하면 그 지원자를 접고 아래쪽부터 판정이 덜 끝난 지원자를 펼침(12/7 기관 요청)
-        if (next === "confirm") {
-          // 열 메뉴로 거르거나 정렬했으면 보이는 순서대로
-          const order = shownRef.current;
-          const i = order.findIndex((p) => p.no === a.no);
-          const to = [...order.slice(i + 1), ...order.slice(0, i)].find((q) => !q.items.every((x) => settledRef.current(x)));
-          if (to) openNext(a.no, to.no);
-          else close(a.no);
-        } else closeIfDone(a);
+        if (next === "confirm") advance(a.no);
+        else closeIfDone(a, true);
       });
     };
     const jbtn = (val: "confirm" | "dismiss" | "hold", cls: string, label: string) => (
@@ -466,7 +476,7 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
           {jbtn("dismiss", "d", "문제 없음")}
           {jbtn("hold", "h", "보류")}
           {/* 표에서는 위배 종류 열에 보임 */}
-          {inViewer && a.hand_mask && <span className="tag rtag r-hand">수기 마스킹</span>}
+          {inViewer && a.hand_mask && <span className="tag rtag r-hand">{HAND_MASK}</span>}
         </div>
         {st.value === "dismiss" && (
           <textarea
@@ -509,6 +519,7 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
     no: { get: (a) => a.no, sort: true },
     cat: { get: (a) => a.cat, filter: true },
     lang: { get: (a) => a.lang, filter: true },
+    kind: { get: kindOf, filter: true },
     dec: { get: (a) => VERDICT_WORD[stateOf(a).value ?? ""], filter: true },
   });
   const shownPeople = group(t.shown);
@@ -521,8 +532,6 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
   // 지원자 줄은 처음에 접어 둠. 다른 탭에서 지원자를 골라 넘어오면 그 지원자만 펼침
   const [open, setOpen] = useState<Set<string>>(() => new Set(focusNo ? [focusNo] : []));
   const [seenFocus, setSeenFocus] = useState(focusNo);
-  // 마지막으로 판정한 지원자. 그 사람이 다 끝나면 그 줄 아래 알림
-  const [lastNo, setLastNo] = useState<string | null>(null);
   // 지원자 후보를 모두 판정하면 그 지원자 줄을 한 번만 접음. 다시 펼친 줄은 그대로 둠
   const closed = useRef(new Set<string>());
   const close = (no: string) =>
@@ -531,31 +540,47 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
       next.delete(no);
       return next;
     });
-  const closeOnce = (no: string) => {
+  const closeOnce = (no: string, next: boolean) => {
     if (closed.current.has(no)) return;
     closed.current.add(no);
-    close(no);
+    if (next) advance(no);
+    else close(no);
   };
   // 타이머·저장 응답 뒤에는 그때의 판정으로 봐야 함(보류로 바꿨거나 저장이 실패했으면 접지 않음)
   const settledRef = useRef(settled);
+  const unreadDoneRef = useRef(unreadDone);
   useEffect(() => {
     settledRef.current = settled;
+    unreadDoneRef.current = unreadDone;
   });
   // 그 지원자 후보가 모두 끝났으면 한 번 접음. 누른 곳이 접히는 줄에 밀리지 않게 클릭이 끝난 뒤 보고, 사유를 쓰는 중이면 접지 않음
-  const closeIfDone = (a: PrelimAttachItem) =>
+  // next: 판정 버튼을 누른 직후에만 다음 지원자를 펼침(사유 칸에서 나올 때는 방금 누른 곳에서 화면이 떠나지 않게 접기만)
+  const closeIfDone = (a: PrelimAttachItem, next = false) =>
     setTimeout(() => {
       if (!document.hasFocus() || document.activeElement?.tagName === "TEXTAREA") return;
-      if (attach.every((x) => x.no !== a.no || settledRef.current(x))) closeOnce(a.no);
+      if (attach.every((x) => x.no !== a.no || settledRef.current(x)) && unreadDoneRef.current(a.no)) closeOnce(a.no, next);
     }, 300);
+  // 그 지원자를 접고 아래쪽부터 판정이 덜 끝난 지원자를 펼침. 열 메뉴로 거르거나 정렬했으면 보이는 순서대로
+  const advance = (no: string) => {
+    const order = shownRef.current;
+    const i = order.findIndex((p) => p.no === no);
+    const to = [...order.slice(i + 1), ...order.slice(0, i)].find((q) => !q.items.every((x) => settledRef.current(x)) || !unreadDoneRef.current(q.no));
+    if (to) openNext(no, to.no);
+    else close(no);
+  };
   const openNext = (from: string, to: string) => {
-    setLastNo(null);
-    setOpen((s) => {
-      const next = new Set(s);
-      next.delete(from);
-      next.add(to);
-      return next;
-    });
-    setTimeout(() => document.querySelector(`tr[data-no="${CSS.escape(to)}"]`)?.scrollIntoView({ block: "start" }), 0);
+    // 접힌 줄이 빠진 뒤의 자리를 재야 함(그리기 전에 재면 접힌 높이만큼 더 내려감)
+    flushSync(() =>
+      setOpen((s) => {
+        const next = new Set(s);
+        next.delete(from);
+        next.add(to);
+        return next;
+      }),
+    );
+    // 지원자 줄(수험번호·성명)이 위에 붙는 탭 줄에 가리지 않게 그 높이만큼 덜 올림
+    const row = document.querySelector(`tr[data-no="${CSS.escape(to)}"]`);
+    if (row) scrollTo({ top: row.getBoundingClientRect().top + scrollY - tabsH(), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   };
   if (focusNo !== seenFocus) {
     setSeenFocus(focusNo);
@@ -589,6 +614,13 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
     setViewing({ id: n.id, mode: viewing.mode });
     setOpen((s) => new Set(s).add(n.no));
   };
+  // 확인하지 못한 파일 보기 창의 이전·다음: 볼 수 있는 줄만 표 순서대로
+  const peekAt = peek ? peekable.indexOf(peek) : -1;
+  const peekMine = peek ? peekable.filter((r) => r.no === peek.no) : [];
+  const peekStep = (d: -1 | 1) => {
+    const n = peekable[peekAt + d];
+    if (n) setPeekId(n.id);
+  };
 
   return (
     <>
@@ -599,38 +631,34 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
               <thead>
                 <tr>
                   <th>파일</th>
-                  <th style={{ width: 420 }}>사유</th>
-                  <th style={{ width: 200 }}>원본 확인</th>
+                  <th style={{ width: 300 }}>사유</th>
+                  <th style={{ width: 180 }}>원본 확인</th>
+                  <th style={{ width: 290 }}>판정 내용</th>
                 </tr>
               </thead>
               <tbody>
-                {unread.map((u, n) => {
-                  const i = u.endsWith(")") ? u.lastIndexOf(" (") : -1;
-                  const why = i < 0 ? "" : u.slice(i + 2, -1);
-                  const shown = hasHangul(why) ? why : "열지 못함";
-                  const path = i < 0 ? u : u.slice(0, i);
-                  const f = unreadFiles.find((x) => x.path === path || x.path === u);
-                  return (
-                    <tr key={n}>
-                      <td style={{ wordBreak: "break-all" }}>{path}</td>
-                      <td>{shown}</td>
-                      <td>
-                        {f && (
-                          <div className="jbtns">
-                            {f.total > 0 && canRender(f) && (
-                              <button className="jbtn" type="button" onClick={() => setPeek({ f, why: shown })}>
-                                전체 보기
-                              </button>
-                            )}
-                            <a className="jbtn" href={attachFileUrl(ticket, f.id)} style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", color: "inherit" }}>
-                              다운로드
-                            </a>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {unread.map((r, n) => (
+                  <tr key={`${r.id}:${n}`}>
+                    <td style={{ wordBreak: "break-all" }}>{r.path}</td>
+                    <td>{r.why}</td>
+                    <td>
+                      {r.stored && (
+                        <div className="jbtns">
+                          {canPeek(r) && (
+                            <button className="jbtn" type="button" onClick={() => setPeekId(r.id)}>
+                              전체 보기
+                            </button>
+                          )}
+                          <a className="jbtn" href={attachFileUrl(ticket, r.id)} style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", color: "inherit" }}>
+                            다운로드
+                          </a>
+                        </div>
+                      )}
+                    </td>
+                    {/* 검출 파일 표의 줄 접기·다음 지원자 펼치기와 엮지 않으려고 보기 창 모드로 */}
+                    <td>{r.judge && judgeCell(unreadItem(r), true)}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -639,11 +667,11 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
 
       <div className="panel">
         <header>
-          <h2>지원자별 상세 내역</h2>
+          <h2>검토 결과 요약표</h2>
           <div className="hdtools">
             {t.note ?? (
               <span className="hint">
-                {kpi.attach_done}/{kpi.attach_total}
+                {kpi.attach_done} / {kpi.attach_total}건
               </span>
             )}
             <XBtn href={exportUrl("attach")} title="전체 엑셀 다운로드" />
@@ -663,11 +691,11 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
             <table className="dtable">
               <thead>
                 <tr>
-                  <th>{t.head("no", "수험번호·성명 / 파일명 · 원본 확인")}</th>
+                  <th>{t.head("no", "수험번호 · 성명 · 파일명 · 원본 확인")}</th>
                   <th style={{ width: 180 }}>{t.head("cat", "실적 카테고리")}</th>
                   <th style={{ width: 140 }}>{t.head("lang", "매칭 언어")}</th>
                   <th style={{ width: 120 }}>매칭 페이지</th>
-                  <th style={{ width: 120 }}>위배 종류</th>
+                  <th style={{ width: 120 }}>{t.head("kind", "위배 종류")}</th>
                   <th style={{ width: 290 }}>{t.head("dec", "판정 내용")}</th>
                 </tr>
               </thead>
@@ -675,13 +703,10 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
                 // 지원자 줄의 건수·판정 요약은 거르기 전 전체 후보로 셈, 펼친 줄만 거른 후보
                 const p = shownFull[pi];
                 const on = open.has(p.no);
-                const all = p.items.every(settled);
-                const verdictSum = tally(p.items.map((a) => VERDICT_WORD[stateOf(a).value ?? ""]), Object.values(VERDICT_WORD)).join(" · ");
-                // 다음 지원자: 아래쪽부터 돌아 위쪽까지, 판정이 덜 끝난 첫 사람
-                const nextP =
-                  lastNo === p.no && all
-                    ? [...shownFull.slice(pi + 1), ...shownFull.slice(0, pi)].find((q) => !q.items.every(settled))
-                    : undefined;
+                // 확인하지 못한 파일까지 본 서버 배지. api 재시작 전 응답이면 검출 파일만으로
+                const badge = derived.summary_fixed.attach_people?.[p.no]
+                  ?? (p.items.some((a) => stateOf(a).value === "confirm") ? "confirm" : p.items.every(settled) ? "done" : "open");
+                const verdictSum = tally(p.items.map((a) => VERDICT_WORD[stateOf(a).value ?? ""]), Object.values(VERDICT_WORD)).map((s) => s.replace(/ /g, "\u00a0")).join("\u00a0· ");
                 const toggle = () =>
                   setOpen((s) => {
                     const next = new Set(s);
@@ -699,7 +724,7 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
                           <span className="mono">{shownNo(p.no)}</span>
                           <span className="nm">{p.name}</span>
                         </button>
-                        <span className="hint">· 위배 후보 {p.items.length}건</span>
+                        <span className="hint">·&nbsp;위배&nbsp;후보&nbsp;{p.items.length}건</span>
                       </td>
                       <td>
                         <Kinds xs={p.items.map((a) => a.cat)} w={160} />
@@ -708,10 +733,27 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
                         <Kinds xs={p.items.map((a) => a.lang)} w={120} />
                       </td>
                       <td />
-                      {/* 12/7 기관 요청: 보기 창에만 있던 수기 마스킹 표시를 정리 표에도 */}
-                      <td>{p.items.some((a) => a.hand_mask) && <span className="tag rtag r-hand">수기 마스킹 {p.items.filter((a) => a.hand_mask).length}</span>}</td>
+                      {/* 담당자가 펼치기 전에 처리 방식이 갈리는 종류를 미리 봄 */}
                       <td>
-                        {all && (
+                        <div style={{ display: "grid", gap: 4, justifyItems: "start" }}>
+                          {(() => {
+                            const ks = p.items.map(kindOf).filter((k) => k !== NAME_MATCH);
+                            // 건수만 다음 줄로 떨어지지 않게 줄바꿈 없는 공백으로 이음
+                            return [...new Set([...KIND_ORDER, ...ks])]
+                              .filter((k) => ks.includes(k))
+                              .map((k) => (
+                                <span key={k} className={k === HAND_MASK ? "tag rtag r-hand" : "hint"}>
+                                  {`${k}\u00a0${ks.filter((x) => x === k).length}`}
+                                </span>
+                              ));
+                          })()}
+                        </div>
+                      </td>
+                      <td>
+                        {/* 위배가 하나라도 확정된 지원자는 남은 건과 상관없이 감점 대상 */}
+                        {badge === "confirm" ? (
+                          <span className="badge red pok">위배 확정</span>
+                        ) : badge === "done" && (
                           <span className="badge ok pok">
                             <Check size={14} aria-hidden="true" />
                             판정 완료
@@ -722,7 +764,7 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
                     </tr>
                     {on &&
                       sp.items.map((a) => (
-                        <tr key={a.id} className="psub">
+                        <tr key={a.id} className="psub" style={{ animation: "tipin .18s ease-out" }}>
                           <td className="pind">
                             <div className="fcell">
                               <span className="fname2">{a.file}</span>
@@ -732,25 +774,10 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
                           <td>{a.cat}</td>
                           <td style={{ whiteSpace: "nowrap" }}>{langLabel(a)}</td>
                           <td className="mono" style={{ whiteSpace: "normal" }}>{pageLabel(a)}</td>
-                          <td>{a.hand_mask && <span className="tag rtag r-hand">수기 마스킹</span>}</td>
+                          <td>{a.hand_mask ? <span className="tag rtag r-hand">{kindOf(a)}</span> : kindOf(a)}</td>
                           <td>{judgeCell(a)}</td>
                         </tr>
                       ))}
-                    {lastNo === p.no && all && (
-                      <tr className="pnote-row">
-                        <td colSpan={6}>
-                          <div className="pnote" role="status">
-                            <Check size={16} aria-hidden="true" />
-                            {shownNo(p.no)} {p.name} 판정을 마쳤습니다 ({verdictSum})
-                            {nextP && (
-                              <button type="button" onClick={() => openNext(p.no, nextP.no)}>
-                                다음 지원자 {shownNo(nextP.no)} {nextP.name} 열기
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    )}
                   </tbody>
                 );
               })}
@@ -786,11 +813,26 @@ export default function AttachTab({ ctx }: { ctx: Ctx }) {
       {peek && (
         <Viewer
           ticket={ticket}
-          item={{ ...peek.f, lang: "", match: "", hits: [], snip: "" }}
+          item={unreadItem(peek)}
           mode="all"
           onMode={() => {}}
-          onClose={() => setPeek(null)}
+          onClose={() => setPeekId(null)}
+          onStep={peekStep}
           unread={peek.why}
+          bar={
+            <>
+              {judgeCell(unreadItem(peek), true)}
+              <span className="vw-nav">
+                <button className="jbtn" type="button" aria-label="이전 파일" aria-disabled={!peekable[peekAt - 1]} onClick={() => peekStep(-1)}>
+                  <ChevronLeft size={16} aria-hidden="true" />
+                </button>
+                {peek.name} 파일 {peekMine.indexOf(peek) + 1} / {peekMine.length}
+                <button className="jbtn" type="button" aria-label="다음 파일" aria-disabled={!peekable[peekAt + 1]} onClick={() => peekStep(1)}>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>
+              </span>
+            </>
+          }
         />
       )}
     </>

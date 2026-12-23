@@ -26,7 +26,7 @@ export default function ListFilter<K extends string>({
             aria-pressed={f.id === value}
             onClick={() => onPick(f.id)}
             className={`min-h-8 rounded px-3 py-1.5 text-[13.5px] whitespace-nowrap transition ${
-              f.id === value ? "bg-[var(--primary)] text-white font-semibold" : "text-[var(--ink-muted)] hover:bg-[var(--bg-2)]"
+              f.id === value ? "bg-[var(--primary)] text-white" : "text-[var(--ink-muted)] hover:bg-[var(--bg-2)]"
             }`}
           >
             {f.label} <span className="tabular-nums opacity-75">{f.n}</span>

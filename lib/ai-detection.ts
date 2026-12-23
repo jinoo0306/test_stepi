@@ -38,3 +38,20 @@ export interface AiDetectionStyleExplanation extends Totals {
 }
 
 export type AiDetectionExplanation = AiDetectionCharExplanation | AiDetectionStyleExplanation;
+
+/** 검출기 눈금(calibration_version)마다 기준 점수가 되는 원점수. 검출기의 눈금을 바꾸면 여기에 더함 */
+const RAW_THRESHOLD: Record<string, number> = {
+  "style-ratio-old95-70pt-20261130": 2.636855752590016,
+  "style-ratio-oof97-70pt": -0.2833386842510395,
+};
+
+/** 점수에 준 영향 가운데 높인 쪽의 몫(0~100). 기준 점수에서 50 이 되어 기준을 넘으면 50 보다 큼. 모르는 눈금이면 null */
+export function raisedShare(e: AiDetectionStyleExplanation, calibration: string): number | null {
+  const limit = RAW_THRESHOLD[calibration];
+  if (limit === undefined) return null;
+  // 모델의 기본값과 기준 원점수는 항목과 상관없이 늘 있는 몫이라 그 방향 쪽에 넣음
+  const base = e.intercept - limit;
+  const up = e.total_positive + Math.max(0, base);
+  const down = Math.max(0, -base) - e.total_negative;
+  return up / (up + down) * 100;
+}

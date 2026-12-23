@@ -7,10 +7,11 @@ import JobRowDeleteButton from "@/components/job-row-delete-button";
 import ListFilter from "@/components/list-filter";
 import { usePager } from "@/components/list-pager";
 import { failedLabel, type JobStatus, type JobSummary } from "@/lib/api";
+import { formatDate, formatShortDateTime } from "@/lib/format-date";
 
-// 줄 높이는 글자 수와 관계없이 같게 둠. 좁은 화면(xl 미만)에서는 생성일, 시작 시간 칸을 숨김
+// 좁은 화면(xl 미만)에서는 생성일, 시작 시간 칸을 숨김
 const ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_88px_96px_96px] xl:grid-cols-[minmax(0,1fr)_88px_96px_96px_96px_96px] items-center gap-4";
+  "grid grid-cols-[minmax(0,1fr)_88px_96px_134px] xl:grid-cols-[minmax(0,1fr)_88px_96px_96px_96px_134px] items-center gap-4";
 const WIDE_ONLY = "hidden xl:block";
 const CELL = "text-right text-[13.5px] text-[var(--ink-muted)] tabular-nums";
 const FILTERS: [JobStatus | "all", string][] = [
@@ -23,13 +24,7 @@ const FILTERS: [JobStatus | "all", string][] = [
 ];
 
 // 백엔드가 KST 벽시계 시각을 시간대 없이 내려주므로 파싱과 출력을 같은 기준으로 맞춤
-function formatTime(value?: string | null) {
-  if (!value) return "-";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "-";
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
+const formatTime = (value?: string | null) => (value ? formatShortDateTime(new Date(value)) : "-");
 
 // 요청 양식대로 시:분:초만 쓰되, 밤을 넘기는 분석은 날짜를 앞에 붙임
 function formatEta(value: string, startedAt?: string | null) {
@@ -42,9 +37,9 @@ function formatEta(value: string, startedAt?: string | null) {
   return sameDay ? time : `${p(d.getMonth() + 1)}.${p(d.getDate())} ${time}`;
 }
 
-const nameOf = (j: JobSummary) => (j.request_id || "").replace(/^excel:/, "") || "분석명 없음";
+export const nameOf = (j: { request_id?: string | null }) => (j.request_id || "").replace(/^excel:/, "") || "분석명 없음";
 
-export default function JobList({ jobs }: { jobs: JobSummary[] }) {
+export default function JobList({ jobs, reviewer = false, total }: { jobs: JobSummary[]; reviewer?: boolean; total?: number }) {
   const [filter, setFilter] = useState<JobStatus | "all">("all");
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
@@ -55,7 +50,7 @@ export default function JobList({ jobs }: { jobs: JobSummary[] }) {
   return (
     <section className="mt-8">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <h2 className="flex items-center gap-2.5 text-[19px] font-bold tracking-[-0.01em]">
+        <h2 className="flex items-center gap-2.5 text-[20px] font-bold tracking-[-0.01em]">
           <span className="mark" />
           분석 작업
           <span className="text-[15px] font-semibold text-[var(--ink-muted)] tabular-nums">{rows.length}</span>
@@ -77,7 +72,7 @@ export default function JobList({ jobs }: { jobs: JobSummary[] }) {
       </div>
 
       <div className="bg-[var(--paper)] border border-[var(--line-strong)] rounded-xl overflow-hidden">
-        <div className={`${ROW_GRID} px-4 py-3 bg-[var(--bg-2)] border-b border-[var(--line-strong)] text-[12.5px] font-semibold tracking-wide text-[var(--ink-muted)] text-center [overflow-wrap:normal]`}>
+        <div className={`${ROW_GRID} px-4 py-3 bg-[var(--bg-2)] border-b border-[var(--line-strong)] text-[13.5px] font-semibold tracking-wide text-[var(--ink-muted)] text-center [overflow-wrap:normal]`}>
           <div className="text-left">분석명</div>
           <div>상태</div>
           <div>분석 인원</div>
@@ -95,15 +90,15 @@ export default function JobList({ jobs }: { jobs: JobSummary[] }) {
             <Link
               key={j.job_id}
               href={`/jobs/${j.job_id}`}
-              className={`${ROW_GRID} min-h-[72px] px-4 border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--bg-2)] transition group`}
+              className={`${ROW_GRID} min-h-[72px] px-4 py-2.5 border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--bg-2)] transition group`}
             >
               <div className="min-w-0">
-                <div title={label} className="text-[16.5px] font-medium leading-[1.45] text-[var(--ink)] group-hover:underline underline-offset-4 decoration-[var(--secondary)] truncate">
+                <div title={label} className="text-[16.5px] font-medium leading-[1.45] text-[var(--ink)] group-hover:underline underline-offset-4 decoration-[var(--secondary)] line-clamp-2 break-keep">
                   {label}
                 </div>
               </div>
               <div className="flex justify-center">
-                <JobStatusBadge status={j.status} sub={j.status === "running" ? `${j.progress.done}/${j.progress.total}` : undefined} />
+                <JobStatusBadge status={j.status} sub={j.status === "running" ? `${j.progress.done} / ${j.progress.total}명` : undefined} />
               </div>
               <div className="text-right">
                 {waiting ? (
@@ -119,12 +114,11 @@ export default function JobList({ jobs }: { jobs: JobSummary[] }) {
                 )}
               </div>
               <div className={`${WIDE_ONLY} ${CELL}`}>
-                {new Date(j.created_at).toLocaleDateString("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit" })}
+                {formatDate(new Date(j.created_at))}
               </div>
               <div className={`${WIDE_ONLY} ${CELL}`}>{formatTime(j.started_at)}</div>
-              <div className={`relative ${CELL}`}>
-                {/* 줄에 올리면 종료 시간 자리에 삭제 버튼이 나옴 */}
-                <div className="group-hover:invisible group-has-[button:focus-visible]:invisible">
+              <div className={`flex items-center justify-end gap-2.5 ${CELL}`}>
+                <div>
                   {j.status === "pending" ? (
                     "-"
                   ) : j.status !== "running" ? (
@@ -140,15 +134,18 @@ export default function JobList({ jobs }: { jobs: JobSummary[] }) {
                     "계산 중"
                   )}
                 </div>
-                <div className="absolute right-0 top-1/2 -translate-y-1/2">
-                  <JobRowDeleteButton jobId={j.job_id} label={label} />
-                </div>
+                {!reviewer && <JobRowDeleteButton jobId={j.job_id} label={label} />}
               </div>
             </Link>
           );
         })}
       </div>
       {pager}
+      {total != null && total > jobs.length && (
+        <p className="mt-3 text-[13.5px] text-[var(--ink-muted)]" role="status">
+          최근 {jobs.length}건만 표시합니다(전체 {total}건). 이전 분석은 분석 보고 주소로 열 수 있습니다.
+        </p>
+      )}
     </section>
   );
 }

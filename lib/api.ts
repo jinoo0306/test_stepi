@@ -1,5 +1,5 @@
 import type { AiDetectionExplanation } from "./ai-detection";
-import { SESSION_COOKIE, sessionAccount, sessionExp, signApiToken, verifySession } from "./auth";
+import { SESSION_COOKIE, sessionAccount, sessionExp, sessionReviewer, signApiToken, verifySession } from "./auth";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 
@@ -23,13 +23,7 @@ async function apiToken(minLeft = 60): Promise<string | null> {
   if (browserToken && browserToken.exp - minLeft > now) return browserToken.token;
   browserTokenReq ??= fetch("/api/api-token", { method: "POST", cache: "no-store" })
     .then(async (res) => {
-      if (res.status === 401 || res.redirected) {
-        // proxy.ts 가 붙인 자동 로그아웃 까닭을 이어 줌
-        const reason = res.redirected ? new URL(res.url).searchParams.get("reason") : null;
-        window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}${reason ? `&reason=${reason}` : ""}`);
-        throw new Error("로그인이 필요합니다.");
-      }
-      if (!res.ok) throw new Error("접속 확인에 실패하였습니다. 잠시 후 다시 시도해 주십시오.");
+      await checkLogin(res);
       const body = (await res.json()) as { token: string | null; ttl: number };
       browserToken = { token: body.token, exp: now + body.ttl };
       return browserToken.token;
@@ -39,6 +33,27 @@ async function apiToken(minLeft = 60): Promise<string | null> {
     });
   return browserTokenReq;
 }
+
+/** /api/api-token 답으로 로그인이 끝났으면 로그인 화면으로 보내고 throw. 엑셀 단추도 받기 전에 씀 */
+export async function checkLogin(res: Response): Promise<void> {
+  if (res.status === 401 || res.redirected) {
+    // proxy.ts 가 붙인 자동 로그아웃 까닭을 이어 줌. 까닭을 모르면(쿠키가 없어짐) 로그인이 끊긴 것으로 알림
+    const reason = (res.redirected ? new URL(res.url).searchParams.get("reason") : (await res.clone().json().catch(() => null))?.reason) || "session";
+    window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}&reason=${encodeURIComponent(reason)}`);
+    throw new Error("로그인이 필요합니다.");
+  }
+  if (!res.ok) throw new Error("접속 확인에 실패하였습니다. 잠시 후 다시 시도해 주십시오.");
+}
+
+/** 서버 컴포넌트에서 지금 로그인한 계정과 리뷰어 여부(ACCT-002). 출력·바꾸기 부품과 정량정보를 그리지 않을 때 씀 */
+export async function currentViewer(): Promise<{ account: string | null; reviewer: boolean }> {
+  const { cookies } = await import("next/headers");
+  const session = (await cookies()).get(SESSION_COOKIE)?.value ?? "";
+  if (!(await verifySession(session, process.env.SESSION_SECRET ?? ""))) return { account: null, reviewer: false };
+  return { account: sessionAccount(session), reviewer: sessionReviewer(session) };
+}
+
+export const viewerIsReviewer = async (): Promise<boolean> => (await currentViewer()).reviewer;
 
 let lastTouch = 0;
 /** 사용자가 조작했음을 알려 무활동 시간(SESSION_IDLE_SECONDS)을 다시 셈(proxy.ts). 1분 안에 다시 알리지 않음 */
@@ -106,21 +121,8 @@ export interface JobListResponse {
 
 export type JobStatus = "pending" | "running" | "done" | "failed" | "cancelled";
 
-export interface JobProgress {
-  total: number;
-  done: number;
-  /** 오류 횟수 누적. 같은 지원자가 재시도에서 또 실패하면 여러 번 셈 */
-  failed: number;
-  /** 실패한 지원자 수 */
-  failed_applicants: number;
-}
-
-/** "실패 2명" 또는 오류가 더 많으면 "실패 2명, 오류 3번" */
-export function failedLabel(p: JobProgress, withAttempts = true): string | null {
-  const people = p.failed_applicants > 0 ? p.failed_applicants : p.failed;
-  if (people <= 0) return null;
-  return withAttempts && p.failed > people ? `실패 ${people}명, 오류 ${p.failed}회` : `실패 ${people}명`;
-}
+export { failedLabel, showFailureNotice, type JobProgress } from "./job-progress";
+import type { JobProgress } from "./job-progress";
 
 export interface JobStatusResponse {
   job_id: string;
@@ -280,6 +282,7 @@ export interface PaperFile {
   analyzed_at?: string | null;
   paper_problem?: string | null;
   paper_strength?: string | null;
+  failure_reason?: string | null;
 }
 
 export interface PaperEvidenceCoord {
@@ -297,7 +300,8 @@ export interface PaperDetail extends PaperFile {
   paper_problem?: string | null;
   paper_solution?: string | null;
   paper_result?: string | null;
-  paper_evidence?: { problem?: string; solution?: string; result?: string } | null;
+  // not_in_text: 논문 글에 없는 근거 칸. pages_read·pages_total: 앞부분만 읽었을 때만 있음
+  paper_evidence?: { problem?: string; solution?: string; result?: string; not_in_text?: string[]; pages_read?: number; pages_total?: number } | null;
   paper_tech_stack?: string[] | null;
   paper_process?: string[] | null;
   paper_strength?: string | null;
@@ -320,7 +324,17 @@ export interface DeptFitResponse {
   items: DeptFitItem[];
   computed_at: string | null;
   prompt_version: string | null;
+  /** 원문을 지운 분석(재계산 불가) */
+  sources_purged?: boolean;
 }
+
+/** 직군 적합도를 산출하지 않은 까닭. 서버가 준 글을 머리 칸 폭에 맞게 줄임 */
+export const deptSkipLabel = (d: DeptFitResponse): string =>
+  d.job_track.includes("행정")
+    ? "행정직 미산출"
+    : d.skipped_reason?.includes("실패")
+      ? "논문 분석 실패"
+      : "분석된 논문 없음";
 
 
 export type TuringPeriod = "30d" | "90d" | "all";
@@ -451,10 +465,20 @@ export interface FeedbackEntry {
   applicant_id: string;
   component: string;
   item_key: string;
-  rating: boolean;
+  /** 의견만 남긴 것은 null(ACCT-002 CHG-001) */
+  rating: boolean | null;
+  /** 남긴 계정. 계정 로그인 전 피드백은 빈 값(ACCT-002) */
+  account: string;
+  /** 남긴 계정의 지금 역할(admin, reviewer)과 상태(active, disabled). 계정이 없거나 삭제됐으면 null */
+  account_role?: string | null;
+  account_status?: string | null;
+  comment: string | null;
   created_at: string;
   updated_at: string;
 }
+
+/** 직무적합 근거 한 줄과 가까운 자기소개서 원문 문장(ACCT-002 FR-015). near: 글자 겹침으로 못 찾아 뜻으로 찾은 문장 */
+export type FitEvidence = Record<string, { question_id: string; question?: string; text: string; near?: boolean }[]>;
 
 /** 인재상 기준 문장 한 줄(TALENT-001). judged_by: 규칙 판정(code) 또는 판정 대기(pending) */
 export type TalentCriterion = {
@@ -686,7 +710,7 @@ export const api = {
   upsertFeedback: (
     id: string,
     applicantId: string,
-    body: { component: string; item_key?: string; rating: boolean },
+    body: { component: string; item_key?: string; rating: boolean | null; comment?: string | null },
   ) =>
     http<FeedbackEntry>(`/analysis-jobs/${id}/applicants/${encodeURIComponent(applicantId)}/feedback`, {
       method: "PUT",
@@ -703,6 +727,8 @@ export const api = {
       method: "DELETE",
     });
   },
+  getFitEvidence: (id: string, applicantId: string) =>
+    http<{ items: FitEvidence; missing?: boolean }>(`/analysis-jobs/${id}/applicants/${encodeURIComponent(applicantId)}/fit-evidence`),
   getSourceInput: (id: string) =>
     http<{
       job_id: string;
@@ -740,6 +766,9 @@ export const api = {
         applicant_id: string;
         papers_total: number;
         papers_analyzed: number;
+        /** 분석을 기다리거나 하는 중인 논문 파일, 추출·분석에 실패한 논문 파일 */
+        papers_pending?: number;
+        papers_failed?: number;
         top_dept: { department: string; score: number } | null;
         dept_skipped: boolean;
       }[]
@@ -924,6 +953,8 @@ export interface PrelimInternalRow {
   id: string; no: string; name: string; project: string;
   from: string | null; to: string | null; kind: "내부참여" | "외부참여";
   dept?: string | null; dfrom?: string | null; dto?: string | null;
+  /** 지원자가 지원정보에 적은 과제책임자(참고 표시). 제척은 연구 목록의 pi 로만 함 */
+  lead?: string | null;
   pi: string | null; s: string | null; e: string | null; ap: string | null;
   flag: "yes" | "no" | null;
   /** 과제명이 연구 목록과 같지 않은 줄의 비슷한 과제명 후보. picked 는 담당자가 확정한 후보 id */
@@ -961,6 +992,8 @@ export interface PrelimAdvisorRow {
   id: string; no: string; name: string; advisor: string; rule: "내부위원" | "직전 채용 위원";
   /** 제척(내부) 줄을 담당자가 동명이인으로 확인하면 dismiss */
   verdict?: "dismiss" | null;
+  /** 제척(내부) 줄: 그 지도교수를 적은 학력의 학교 · 학위, 같은 이름 직원의 직위 · 소속부서 */
+  advSchoolDeg?: string; staffTitleDept?: string;
 }
 export interface PrelimExternalRow {
   id: string; no: string; name: string; org: string;
@@ -988,22 +1021,26 @@ export interface PrelimCommittee {
   /** 섭외 회차. 날짜·전형은 그 값을 싣기 전에 저장한 명단이면 null */
   rounds?: { date: string | null; recruitment: string | null; job_group: string | null; employment: string | null; stage: string | null; title?: string | null }[];
 }
-export interface PrelimOrgRow { org: string; people: number; count: number; within: number }
+/** kind: 제척 기준 정보 연구기관의 계열(NRC·NST). api 재시작 전 응답이나 목록에서 빠진 기관은 없음 */
+export interface PrelimOrgRow { org: string; people: number; count: number; within: number; kind?: string | null }
 export interface PrelimPersonRow {
   no: string; name: string; essay: number; attach: number; internal: number; external: number;
   essay_done: boolean; out: string | null;
   penalty?: boolean;
   /** 가산점 증빙 검토 대상자면 구분과 판정(grant·deny·hold, 미판정 null). 대상자 아니면 null */
-  pref?: { cats: string[]; verdict: string | null; auto?: boolean } | null;
+  pref?: { cats: string[]; verdict: string | null; auto?: boolean; points?: string } | null;
 }
 /** 가산점 증빙 검토 한 줄(PRELIM-001) */
 // read·hits: 글자를 읽었는지와 서류 낱말이 나온 구분. 이 기능 전에 검사한 파일에는 없음
 export interface PrelimPrefFile { id: string; file: string; total: number; renderable: boolean; read?: boolean; hits?: string[] }
 export interface PrelimPrefRow {
   no: string; name: string;
-  cats: { cat: string; raw: string }[];
+  /** points: 가점 점수 글("5점", "5~10점", "서류 면제"). api 재시작 전 응답에는 없음. schools: 지역인재 구분에만 실리는 대학교명(소재지) */
+  cats: { cat: string; raw: string; points?: string; schools?: string[] }[];
   folders: { folder: string; files: PrelimPrefFile[] }[];
   verdict: PrelimVerdict | null;
+  /** 가점 부여일 때 줄 점수 */
+  points?: string | null;
   /** 자동 판정되지 않은 이유 */
   auto_why?: string | null;
 }
@@ -1015,6 +1052,11 @@ export interface PrelimPref {
 export interface PrelimFinalRow {
   id: string; no: string; kind: "자기소개서" | "첨부 실적"; cat: string; word: string;
   file: string | null; where: string; st: "confirm" | "hold" | "dismiss" | ""; reason: string | null;
+}
+/** 확인하지 못한 파일 한 줄. stored 면 보관된 원본이 있어 보기·다운로드. judge 가 아니면(수험번호 폴더 안내, 검사하지 않는 폴더 파일) 보이기만 */
+export interface PrelimUnreadRow {
+  id: string; no: string; name: string; cat: string; file: string; path: string;
+  why: string; total: number; stored: boolean; judge: boolean;
 }
 export interface PrelimFinal {
   rows: PrelimFinalRow[];
@@ -1037,6 +1079,8 @@ export interface PrelimDerived {
     };
     tab_counts: { essay: number; attach: number; inx: number; exx: number; final?: number; pref?: number };
     attach_confirmed: number;
+    /** 첨부 탭 지원자 줄 배지(확인하지 못한 파일 포함). api 재시작 전 응답에는 없음 */
+    attach_people?: Record<string, "confirm" | "done" | "open">;
     progress: { done: number; total: number };
     org_bars: [string, number][];
     internal_staff: PrelimStaffRow[];
@@ -1059,6 +1103,8 @@ export interface PrelimDerived {
   };
   /** api 재시작 전 응답에는 없음 */
   final?: PrelimFinal;
+  /** 확인하지 못한 파일 줄(첨부 탭 표). api 재시작 전 응답에는 없음 */
+  attach_unread?: PrelimUnreadRow[];
   exx: Record<PrelimStage, {
     org_rows: PrelimOrgRow[]; limited_org_rows: PrelimOrgRow[]; limited_org_count: number;
     restricted_committee: PrelimCommittee[]; gone_orgs: string[];
@@ -1090,11 +1136,17 @@ export interface PrelimResult extends PrelimRunResponse {
   applicant_count: number;
   notice: string | null;
   deleted_at: string | null;
-  /** reference 는 제척 기준 정보 건수·수정일 (9/23 이후 검토) */
-  files_used: Record<
+  /** reference 는 제척 기준 정보 건수·수정일 (9/23 이후 검토), ref_applied_at 은 업데이트 시각(PRELIM-008).
+   * update_status 는 업데이트 진행(running·done·failed)과 실패 사유 update_error, ref_recount 는 제척 걸림까지 다시 셌는지(CHG-003) */
+  files_used: ({
+    ref_applied_at?: string;
+    ref_recount?: boolean;
+    update_status?: "running" | "done" | "failed";
+    update_error?: string;
+  } & Record<
     string,
-    string | null | { staff: number; orgs: number; reviewers?: number; updated_at: string | null }
-  > | null;
+    string | boolean | null | { staff: number; orgs: number; reviewers?: number; updated_at: string | null }
+  >) | null;
   attach_status: "none" | "uploading" | "queued" | "scanning" | "done" | "failed";
   attach_done: number | null; attach_total: number | null;
   attach_error?: string | null;
@@ -1169,7 +1221,7 @@ export const prelim = {
   /** 제척 기준 정보(내부위원 학력정보, 섭외 심사위원 목록, 연구기관 목록). 검토 실행 때 서버가 이 표를 읽음 */
   reference: {
     summary: () => http<PrelimRefSummary>(`/prelim/reference/summary`),
-    rounds: () => http<{ items: PrelimRound[] }>(`/prelim/reference/rounds`),
+    rounds: () => http<{ items: PrelimRound[] }>(`/prelim/reference/rounds`, { signal: timeoutSignal(30_000) }),
     list: (kind: PrelimRefKind) => http<{ items: PrelimRefRow[] }>(`/prelim/reference/${kind}`),
     async create(kind: PrelimRefKind, body: Record<string, string | null>): Promise<PrelimRefRow> {
       const res = await apiFetch(`/prelim/reference/${kind}`, {
@@ -1239,6 +1291,14 @@ export const prelim = {
       return prelimJson<{ verdicts: PrelimVerdicts; derived: PrelimDerived }>(res);
     },
   },
+  /** 섭외 심사위원 명단·기관 계열을 지금 제척 기준 정보로 다시 반영(PRELIM-008). 응답은 result 와 같음 */
+  async update(ticket: string) {
+    const res = await apiFetch(`/prelim/results/${encodeURIComponent(ticket)}/update`, {
+      method: "POST",
+      signal: timeoutSignal(30_000),
+    });
+    return prelimJson<PrelimResult>(res);
+  },
   upload: {
     async put(ticket: string, kind: PrelimUploadKind, file: File) {
       const form = new FormData();
@@ -1302,6 +1362,9 @@ export const prelim = {
       `/prelim/results/${encodeURIComponent(ticket)}/export/${encodeURIComponent(key)}` +
         (stage ? `?stage=${encodeURIComponent(stage)}` : ""),
     ),
+  /** 표별 xlsx 를 묶은 zip 하나. stage 는 안의 외부위원 목록에 씀 */
+  exportAllUrl: (ticket: string, stage: PrelimStage) =>
+    downloadUrl(`/prelim/results/${encodeURIComponent(ticket)}/export-all.zip?stage=${encodeURIComponent(stage)}`),
 };
 
 /** 외부위원 섭외 회차 정리. 기준일·경계일·대상은 서버가 계산한 값을 그대로 씀 */
@@ -1350,7 +1413,3 @@ export const prelimRetention = {
     return prelimJson<Omit<PrelimRetentionRun, "id">>(res);
   },
 };
-
-export function feedbackKey(component: string, itemKey = ""): string {
-  return `${component}::${itemKey}`;
-}

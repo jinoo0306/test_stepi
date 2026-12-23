@@ -8,12 +8,15 @@ import { Bar, Skeleton } from "@/components/page-skeleton";
 
 const PENDING: PaperStatus[] = ["uploaded", "extracted", "extract_partial"];
 
+/** readOnly: 리뷰어(ACCT-002). 논문 첨부·삭제·원문 PDF 없이 목록만 */
 export default function PapersSection({
   jobId,
   applicantId,
+  readOnly = false,
 }: {
   jobId: string;
   applicantId: string;
+  readOnly?: boolean;
 }) {
   // null 이면 목록을 한 번도 받지 못한 것. 빈 배열(이력 없음)과 구별함
   const [files, setFiles] = useState<PaperFile[] | null>(null);
@@ -81,8 +84,8 @@ export default function PapersSection({
     }
   };
 
-  const onDelete = async (fileId: number) => {
-    if (!confirm("첨부한 논문을 삭제하시겠습니까?")) return;
+  const onDelete = async (fileId: number, name: string | null) => {
+    if (!confirm(`${name ? `"${name}"\n` : ""}첨부한 논문을 삭제하시겠습니까?`)) return;
     try {
       await api.deletePaper(jobId, applicantId, fileId);
       setDetails((prev) => {
@@ -99,7 +102,7 @@ export default function PapersSection({
   return (
     <div className="space-y-8">
       {/* 업로드 영역. 처음 불러오는 동안은 같은 크기 막대 */}
-      {files === null && loading ? (
+      {readOnly ? null : files === null && loading ? (
         <Bar className="h-[70px] w-full" />
       ) : (
       <label
@@ -164,7 +167,7 @@ export default function PapersSection({
               detail={f.file_id != null ? (details[f.file_id] ?? null) : null}
               jobId={jobId}
               applicantId={applicantId}
-              onDelete={() => f.file_id != null && onDelete(f.file_id)}
+              onDelete={readOnly ? undefined : () => f.file_id != null && onDelete(f.file_id, f.original_filename)}
             />
           ))}
         </div>

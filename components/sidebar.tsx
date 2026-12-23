@@ -18,6 +18,7 @@ import {
   LogOut,
   Menu,
   Users,
+  User,
   BellRing,
   type LucideIcon,
 } from "lucide-react";
@@ -44,7 +45,8 @@ type Feature = {
   children?: NavLeaf[];
 };
 
-export default function Sidebar() {
+/** reviewer: 리뷰어 로그인(ACCT-002). 지원자 분석 현황과 표시 설정만 보임 */
+export default function Sidebar({ reviewer = false }: { reviewer?: boolean }) {
   const pathname = usePathname();
   const [collapsedPref, setCollapsed] = useState(false);
   const [hydrated, setHydrated] = useState(false);
@@ -63,7 +65,7 @@ export default function Sidebar() {
   // 연 분석 번호를 기억해, 다른 화면으로 옮기면 창을 닫음(다음 분석에서 저절로 뜨지 않게)
   const [talentOpenFor, setTalentOpenFor] = useState<string | null>(null);
   if (talentOpenFor && talentOpenFor !== jobId) setTalentOpenFor(null);
-  const { sets: talentSets, status: talentStatus, isDefault: talentIsDefault } = useTalentSets(jobId ?? "");
+  const { sets: talentSets, status: talentStatus, isDefault: talentIsDefault, missing: talentMissing } = useTalentSets(jobId ?? "");
 
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -83,7 +85,7 @@ export default function Sidebar() {
   }, [mobileOpen]);
 
   // 맨 위 업로드 입구 하나(PRELIM-003 CHG-002)와 세 개의 동급 기능. 「사전스크리닝검토」와 「지원자 분석」은 하위 탭을 가짐
-  const features: Feature[] = [
+  const allFeatures: Feature[] = [
     {
       key: "new",
       label: "신규 분석 생성",
@@ -154,6 +156,11 @@ export default function Sidebar() {
       match: (p) => p.startsWith("/turing"),
     },
   ];
+  const features = reviewer
+    ? allFeatures
+        .filter((f) => f.key === "analysis")
+        .map((f) => ({ ...f, children: f.children?.filter((c) => c.href === "/jobs") }))
+    : allFeatures;
 
   // 개인 계정으로 로그인했을 때만 계정 관리와 아이디를 보임(ACCT-001)
   const [account, setAccount] = useState<string | null>(null);
@@ -167,7 +174,7 @@ export default function Sidebar() {
   // 확인 안 된 경보 건수는 1분마다, 경보 화면에서 확인하면 바로 다시 읽음(ALERT-001)
   const [alertCount, setAlertCount] = useState(0);
   useEffect(() => {
-    if (!account) return;
+    if (!account || reviewer) return;
     const load = () =>
       apiFetch("/alerts?unacked=true&limit=1")
         .then((r) => (r.ok ? r.json() : null))
@@ -180,7 +187,7 @@ export default function Sidebar() {
       clearInterval(t);
       window.removeEventListener("stepi-alerts", load);
     };
-  }, [account]);
+  }, [account, reviewer]);
   const badge = (href: string) =>
     href === "/alerts" && alertCount > 0 ? (
       <span className="ml-auto min-w-[20px] px-1.5 rounded-full bg-[var(--bad)] text-white text-[12px] font-semibold text-center tabular-nums">
@@ -190,8 +197,8 @@ export default function Sidebar() {
 
   const utility: NavLeaf[] = [
     { href: "/settings", label: "표시 설정", icon: Settings, match: (p) => p.startsWith("/settings") },
-    ...(account ? [{ href: "/accounts", label: "계정 관리", icon: Users, match: (p: string) => p.startsWith("/accounts") }] : []),
-    ...(account ? [{ href: "/alerts", label: "경보", icon: BellRing, match: (p: string) => p.startsWith("/alerts") }] : []),
+    ...(account && !reviewer ? [{ href: "/accounts", label: "계정 관리", icon: Users, match: (p: string) => p.startsWith("/accounts") }] : []),
+    ...(account && !reviewer ? [{ href: "/alerts", label: "경보", icon: BellRing, match: (p: string) => p.startsWith("/alerts") }] : []),
   ];
 
   const logout = async () => {
@@ -206,7 +213,8 @@ export default function Sidebar() {
   // 모든 클릭 가능한 leaf 를 평탄화 (collapsed 아이콘 레일용)
   const allLeaves: NavLeaf[] = [
     ...features.flatMap((f) =>
-      f.children ? f.children : f.href ? [{ href: f.href, label: f.label, icon: f.icon, match: f.match }] : [],
+      // 접은 메뉴의 설명에서 두 "삭제 항목"을 묶음 이름으로 가림
+      f.children ? f.children.map((c) => (c.label === "삭제 항목" ? { ...c, label: `${f.label} ${c.label}` } : c)) : f.href ? [{ href: f.href, label: f.label, icon: f.icon, match: f.match }] : [],
     ),
     ...utility,
   ];
@@ -235,7 +243,7 @@ export default function Sidebar() {
     )}
     <aside
       data-print-hide
-      className={`${mobileOpen ? "flex fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw]" : "hidden"} md:flex ${widthClass} shrink-0 flex-col md:sticky md:top-0 md:h-screen border-r border-[var(--line-strong)] bg-[var(--bg)] transition-[width] duration-200`}
+      className={`${mobileOpen ? "flex fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw]" : "hidden"} md:flex ${widthClass} shrink-0 flex-col md:sticky md:top-0 md:h-screen overflow-y-auto overflow-x-hidden border-r border-[var(--line-strong)] bg-[var(--bg)] transition-[width] duration-200`}
     >
       {/* 헤더: 로고, 접기 토글 */}
       <div
@@ -245,7 +253,7 @@ export default function Sidebar() {
           <Link href="/prelim" className="block min-w-0 flex-1" title="사전스크리닝 검토">
             {/* 접기 버튼을 뺀 남은 폭을 다 씀 (md 약 188px, lg 약 212px) */}
             <StepiLogo size={44} className="h-auto w-full" />
-            <div className="mt-2.5 text-[12.5px] font-medium text-[var(--ink-muted)]">
+            <div className="mt-1.5 text-[13.5px] font-semibold text-[var(--ink)]">
               AI 채용지원 시스템
             </div>
           </Link>
@@ -266,7 +274,7 @@ export default function Sidebar() {
       </div>
 
       {/* 네비게이션 */}
-      <nav className={`flex-1 overflow-y-auto ${collapsed ? "px-2 py-4 flex flex-col items-center gap-1" : "px-3 lg:px-4 py-5"}`}>
+      <nav className={`flex-[1_0_auto] ${collapsed ? "px-2 py-4 flex flex-col items-center gap-1" : "px-3 lg:px-4 py-5"}`}>
         {collapsed ? (
           allLeaves.map(({ href, label, icon: Icon, match }) => {
             const active = match(pathname);
@@ -344,7 +352,7 @@ export default function Sidebar() {
 
         {/* 이 분석: 분석작업 안에서만 나타나는 상황별 메뉴.
             링크가 아니라 팝업을 여는 버튼이라 features/allLeaves 배열에 못 넣음 */}
-        {jobId && (
+        {jobId && !reviewer && !talentMissing && (
           <div className={collapsed ? "" : "mt-2 pt-4 border-t border-[var(--line)]"}>
             {!collapsed && (
               <div className="px-2.5 pb-1 text-[11.5px] font-bold uppercase tracking-[0.06em] text-[var(--ink-soft)]">
@@ -378,14 +386,17 @@ export default function Sidebar() {
               {!collapsed && (
                 <>
                   인재상 선택
-                  <span className="ml-auto text-[12.5px] font-medium tabular-nums text-[var(--ink-muted)]">
+                  <span
+                    className="ml-auto text-[12.5px] font-medium tabular-nums text-[var(--ink-muted)]"
+                    title={talentStatus === "ready" && talentIsDefault ? "저장된 인재상 세트가 없어 기본 예시를 표시합니다." : undefined}
+                  >
                     {talentStatus === "loading"
                       ? <><Bar className="h-3.5 w-12" /><span className="sr-only">불러오는 중</span></>
                       : talentStatus === "error"
                         ? "불러오기 실패"
                         : talentIsDefault
                           ? "기본 예시"
-                          : `${talentSets.length} / ${MAX_TALENT_SETS} 세트`}
+                          : `${talentSets.length} / ${MAX_TALENT_SETS}세트`}
                   </span>
                 </>
               )}
@@ -414,7 +425,8 @@ export default function Sidebar() {
       )}
 
       {/* 하단: 관리 메뉴 + 로그아웃 */}
-      <div className={`${collapsed ? "px-2 py-4 flex flex-col items-center gap-2" : "px-3 lg:px-4 py-4"} border-t border-[var(--line-strong)]`}>
+      {/* 메뉴 바닥에 붙박아 낮은 화면에서도 아이디와 로그아웃이 보이게 함. 위 메뉴만 굴림 */}
+      <div className={`${collapsed ? "px-2 py-4 flex flex-col items-center gap-2" : "px-3 lg:px-4 py-4"} sticky bottom-0 z-[2] bg-[var(--bg)] border-t border-[var(--line-strong)]`}>
         {collapsed ? (
           <button
             onClick={logout}
@@ -445,18 +457,21 @@ export default function Sidebar() {
                 );
               })}
             </div>
-            {account && (
-              <div className="mt-1 px-2.5 py-1 text-[13px] text-[var(--ink-soft)] truncate" title={account}>
-                {account}
-              </div>
-            )}
-            <button
-              onClick={logout}
-              className="mt-1 flex items-center gap-2.5 px-2.5 py-2 w-full rounded-md text-[14px] text-[var(--ink-muted)] hover:text-[var(--bad)] hover:bg-[var(--bg-2)] transition"
-            >
-              <LogOut size={15} strokeWidth={1.8} />
-              로그아웃
-            </button>
+            <div className="mt-1.5 pt-2 flex items-center justify-between gap-2 border-t border-[var(--line)]">
+              {account && (
+                <span className="flex min-w-0 items-center gap-2.5 px-2.5 text-[14px] text-[var(--ink)]" title={account}>
+                  <User size={16} strokeWidth={1.8} className="shrink-0" />
+                  <span className="truncate">{account}</span>
+                </span>
+              )}
+              <button
+                onClick={logout}
+                className="ml-auto shrink-0 flex items-center gap-1.5 px-2.5 py-2 rounded-md text-[13px] text-[var(--ink-muted)] hover:text-[var(--bad)] hover:bg-[var(--bg-2)] transition"
+              >
+                <LogOut size={15} strokeWidth={1.8} />
+                로그아웃
+              </button>
+            </div>
           </>
         )}
       </div>

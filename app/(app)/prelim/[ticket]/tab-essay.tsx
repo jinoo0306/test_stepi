@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { PrelimEssayItem } from "@/lib/api";
-import { BLABEL, Fold, XBtn, shownNo } from "./parts";
+import { BLABEL, DOT, Fold, Undecided, XBtn, shownNo } from "./parts";
 import { useColFilter } from "./col-filter";
 import type { Ctx } from "./result-view";
 
@@ -76,7 +76,7 @@ export default function EssayTab({ ctx }: { ctx: Ctx }) {
         </div>
         {picked.length > 0 && (
           <span className="essay-on">
-            {known.filter((t) => picked.includes(t)).join(" · ")}만 표시 중 ·{" "}
+            {known.filter((t) => picked.includes(t)).join(DOT)}만 표시 중 ·{" "}
             <button type="button" onClick={() => setPicked([])}>
               전체 보기
             </button>
@@ -110,12 +110,12 @@ export default function EssayTab({ ctx }: { ctx: Ctx }) {
                 return (
                   <tr key={b.id}>
                     <td className="mono">{shownNo(b.no)}</td>
-                    <td>{b.type}</td>
+                    <td>{b.type.replaceAll(" · ", DOT)}</td>
                     <td>
                       <mark>{b.hit}</mark>
                     </td>
                     <td>{b.item}</td>
-                    <td className={d ? "" : "no2"}>{d ? BLABEL[d] : "미판정"}</td>
+                    <td>{d ? BLABEL[d] : <Undecided no={b.no} />}</td>
                   </tr>
                 );
               })}
@@ -141,7 +141,7 @@ export default function EssayTab({ ctx }: { ctx: Ctx }) {
                   <small>{p.name}</small>
                 </h3>
                 <div className="b-type">
-                  위배 유형<b>{types.join(" · ")}</b>
+                  위배 유형<b>{types.join(DOT)}</b>
                 </div>
                 <div className="b-type">
                   위배 건수<span style={{ fontSize: 14, color: "var(--ink)" }}>{picked.length ? mine.length : p.essay}건</span>

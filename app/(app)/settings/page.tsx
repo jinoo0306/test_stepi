@@ -8,7 +8,7 @@ export default function SettingsPage() {
   const { settings, update, hydrated } = useDisplaySettings();
 
   return (
-    <div className="px-8 lg:px-12 py-9 max-w-3xl mx-auto">
+    <div className="px-6 lg:px-10 py-9 max-w-3xl">
       <PageHeader
         eyebrow="환경 설정"
         icon={SettingsIcon}
@@ -19,7 +19,7 @@ export default function SettingsPage() {
       <section className="mt-8 panel">
         <div className="flex items-center gap-2.5 pb-3.5 mb-2 border-b border-[var(--line)]">
           <span className="mark" />
-          <h2 className="text-[16px] font-bold tracking-[-0.01em] text-[var(--ink)]">지원자 상세 화면</h2>
+          <h2 className="text-[20px] font-bold tracking-[-0.01em] text-[var(--ink)]">지원자 상세 화면</h2>
         </div>
 
         <label className="flex items-start justify-between gap-6 py-4 cursor-pointer">
@@ -35,7 +35,7 @@ export default function SettingsPage() {
             disabled={!hydrated}
             checked={settings.showInterviewQuestions}
             onChange={(e) => update({ showInterviewQuestions: e.target.checked })}
-            className="mt-1 h-5 w-5 accent-[var(--secondary)] shrink-0"
+            className="mt-1 h-5 w-5 accent-[var(--primary)] shrink-0"
           />
         </label>
       </section>

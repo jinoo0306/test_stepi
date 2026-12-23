@@ -18,3 +18,10 @@ export function cleanReason(text: string | null | undefined): string {
   for (const [re, rep] of REPLACEMENTS) out = out.replace(re, rep);
   return out;
 }
+
+// 근거가 없다고만 적은 한 마디 사유인지 봄. 쉼표·가운데 마침표·'으나·지만·는데' 로 이어진 사유는 있는 근거도 적은 것이라 뺌
+const NO_EVIDENCE = /(경험|사례|내용|근거|언급|제안|활동)[이가] 없(음|습니다|다)\.?$/;
+export function noEvidenceReason(reason: string | null | undefined): boolean {
+  const r = (reason ?? "").trim();
+  return NO_EVIDENCE.test(r) && !/,|\.(?!$)|으나|지만|는데/.test(r);
+}

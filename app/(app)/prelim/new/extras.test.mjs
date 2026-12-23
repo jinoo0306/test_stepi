@@ -1,7 +1,7 @@
 // PRELIM-007 시험. 돌리기: node --test "app/(app)/prelim/new/extras.test.mjs"
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { minus2y, uploadExtras } from "./extras.ts";
+import { acceptsName, minus2y, uploadExtras } from "./extras.ts";
 
 test("PRELIM-007/AC-006 연구 종료일 기준 날짜는 평가기준일 2년 전, 2월 29일은 28일", () => {
   assert.equal(minus2y("2026-12-07"), "2024-12-07");
@@ -35,4 +35,12 @@ test("PRELIM-007/AC-005 한 파일이 실패해도 나머지는 올리고, 다�
   const r2 = await uploadExtras("t1", { inx: A2, work: B }, r.done, async (t, k, f) => void calls.push([k, f.name]));
   assert.deepEqual(calls, [["inx", "연구목록2.xlsx"]]);
   assert.deepEqual(r2.done, { work: B, inx: A2 });
+});
+
+test("UIUX점검 2 고른 칸의 확장자가 아닌 파일은 거름", () => {
+  assert.equal(acceptsName(".xlsx", "자기소개서.XLSX"), true);
+  assert.equal(acceptsName(".xlsx,.xlsm", "지원정보.xlsm"), true);
+  assert.equal(acceptsName(".xlsx", "bad.txt"), false);
+  assert.equal(acceptsName(".xlsx,.csv", "목록.xlsx.txt"), false);
+  assert.equal(acceptsName(".zip", "첨부"), false);
 });

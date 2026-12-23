@@ -6,8 +6,10 @@ import { Activity, AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Extern
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { TuringCard, TuringMetricsResponse, TuringRiskItem } from "@/lib/api";
 import { Bar, Skeleton } from "@/components/page-skeleton";
+import { formatStamp } from "@/lib/format-date";
+import { nameOf } from "../jobs/job-list";
 
-const SECTION_HEAD = "flex items-center gap-2.5 text-[19px] font-bold tracking-[-0.01em]";
+const SECTION_HEAD = "flex items-center gap-2.5 text-[20px] font-bold tracking-[-0.01em]";
 // 분석 건 단위로 잴 수 있어 추이 그래프·평가 내역에 쓰는 지표(FR-008, FR-010)
 export const JOB_CARD_IDS = ["O01", "O03", "O04", "O12", "G01", "G02", "S01", "G03", "G08", "F03"];
 // 개요 지표 카드 6장(CHG-006)
@@ -50,7 +52,7 @@ function detailLine(card: TuringCard) {
   if (card.id === "G03" && card.value != null) return `원문에 없음 ${d.invalid ?? 0}개`;
   if ((card.id === "A01" || card.id === "A06") && d.candidates != null) {
     const rate = d.candidates ? ` (${((100 * (d.judged ?? 0)) / d.candidates).toFixed(1)}%)` : "";
-    return `판정률 ${d.judged ?? 0}/${d.candidates}${rate}`;
+    return `판정률 ${d.judged ?? 0} / ${d.candidates}건${rate}`;
   }
   return null;
 }
@@ -110,7 +112,7 @@ export default function Overview({ data, state, risks, risksError, onMore, metri
         <div className="px-5 py-2.5 min-w-0 flex items-center gap-3">
           <span className="shrink-0 text-[13px] text-[var(--ink-muted)]">마지막 분석</span>
           <span className="text-[15px] font-semibold text-[var(--ink)] tabular-nums truncate">
-            {last ? `${last.created_at.slice(5, 10).replace("-", ".")} ${last.created_at.slice(11, 16)} · ${last.request_id || last.job_id} · ${last.applicants_done}/${last.applicants_total}명` : "고른 기간에 분석이 없습니다"}
+            {last ? `${formatStamp(last.created_at)} · ${nameOf(last)} · ${last.applicants_done} / ${last.applicants_total}명` : "고른 기간에 분석이 없습니다"}
           </span>
         </div>
       </section>
@@ -142,7 +144,7 @@ export default function Overview({ data, state, risks, risksError, onMore, metri
               </select>
             )}
           </div>
-          {selected ? <Trend data={data} card={selected} height={210} note="점 하나가 분석 한 건입니다. 위 카드나 지표 목록으로 바꿉니다" /> : (
+          {selected ? <Trend data={data} card={selected} height={210} note="위 카드나 지표 목록으로 바꿉니다" /> : (
             <div className="py-10 text-center text-[14px] text-[var(--ink-muted)]">고른 기간에 분석이 없습니다.</div>
           )}
         </section>
@@ -164,9 +166,9 @@ export default function Overview({ data, state, risks, risksError, onMore, metri
               {risks.slice(0, 5).map((item, idx) => (
                 <li key={`${item.job_id}-${item.applicant_id}-${item.risk_type ?? "x"}-${idx}`} className="border-b border-[var(--line)] last:border-b-0">
                   <Link href={`/jobs/${item.job_id}`} className="flex items-center justify-between gap-3 py-2 hover:bg-[var(--bg-2)] transition">
-                    <div className="min-w-0 truncate tabular-nums">
+                    <div className="min-w-0 truncate tabular-nums" title={`수험번호 ${item.applicant_id} · ${nameOf(item)}`}>
                       <span className="text-[14px] font-semibold text-[var(--ink)]">{item.applicant_id}</span>
-                      <span className="ml-2 text-[12.5px] text-[var(--ink-soft)]">{item.request_id || item.job_id}</span>
+                      <span className="ml-2 text-[12.5px] text-[var(--ink-soft)]">{nameOf(item)}</span>
                     </div>
                     <span className="shrink-0 text-[13px] text-[var(--bad)] tabular-nums">{shortLabel(item)}</span>
                   </Link>
@@ -252,7 +254,7 @@ export function AllMetrics({ data, state }: { data: TuringMetricsResponse | null
         return (
           <section key={area} data-area={area}>
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-3">
-              <h3 className="flex items-center gap-2.5 text-[16px] font-bold tracking-[-0.01em]"><span className="mark" />{area}</h3>
+              <h3 className="flex items-center gap-2.5 text-[17px] font-bold tracking-[-0.01em]"><span className="mark" />{area}</h3>
               {AREA_ABOUT[area] && <span className="text-[13px] text-[var(--ink-muted)]">{AREA_ABOUT[area]}</span>}
             </div>
             <div className="bg-[var(--paper)] border border-[var(--line-strong)] rounded-xl overflow-hidden">
@@ -298,7 +300,7 @@ export function AllMetrics({ data, state }: { data: TuringMetricsResponse | null
                           {extra && <><dt className="text-[var(--ink-muted)]">덧붙임</dt><dd className="text-[var(--ink)]">{extra}</dd></>}
                         </dl>
                         <div className="min-w-0 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4">
-                          <Trend data={data} card={card} height={220} note="점 하나가 분석 한 건입니다" />
+                          <Trend data={data} card={card} height={220} />
                         </div>
                       </div>
                     )}
@@ -319,10 +321,10 @@ const kindOf = (item: TuringRiskItem) => {
     case "llm_contradiction": return "내용 모순";
     case "llm_unsupported": return "근거 없음";
     case "nli_contradiction": return "자료와 불일치";
-    default: return "충실성 점수";
+    default: return "정합률";
   }
 };
-const shortLabel = (item: TuringRiskItem) => (isFlag(item) ? kindOf(item) : `충실성 점수 ${item.score != null ? item.score.toFixed(1) : "-"}`);
+const shortLabel = (item: TuringRiskItem) => (isFlag(item) ? kindOf(item) : `정합률 ${item.score != null ? `${item.score.toFixed(1)}%` : "-"}`);
 const missCount = (item: TuringRiskItem) => item.numeric_misses.length + item.entity_misses.length + (item.invalid_quotes?.length ?? 0);
 
 export function RiskList({ risks, risksError, onLog }: {
@@ -357,7 +359,7 @@ export function RiskList({ risks, risksError, onLog }: {
     <section data-risk-list className="mt-8">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div className="inline-flex rounded-lg border border-[var(--line-strong)] overflow-hidden" role="group" aria-label="유형">
-          {[null, ...kinds].map((k) => (
+          {[null, ...(kinds.length > 1 ? kinds : [])].map((k) => (
             <button
               key={k ?? "all"}
               type="button"
@@ -387,8 +389,8 @@ export function RiskList({ risks, risksError, onLog }: {
                   className={`w-full text-left flex items-center justify-between gap-3 px-4 py-3 text-[var(--ink)] focus-visible:outline-offset-[-2px] transition ${item === cur ? "bg-[var(--bg-2)]" : "hover:bg-[var(--bg-2)]/60"}`}
                 >
                   <div className="min-w-0">
-                    <div className="tabular-nums text-[14.5px] font-semibold truncate">{item.applicant_id}</div>
-                    <div className="tabular-nums text-[12px] text-[var(--ink-soft)] truncate">{item.request_id || item.job_id}</div>
+                    <div className="tabular-nums text-[14.5px] font-semibold truncate" title={`수험번호 ${item.applicant_id}`}>{item.applicant_id}</div>
+                    <div className="tabular-nums text-[12px] text-[var(--ink-soft)] truncate" title={nameOf(item)}>{nameOf(item)}</div>
                   </div>
                   <span className="shrink-0 text-[13px] font-semibold text-[var(--bad)] tabular-nums">{shortLabel(item)}</span>
                 </button>
@@ -417,8 +419,8 @@ function RiskDetail({ item, prev, next, onLog }: { item: TuringRiskItem; prev?: 
     <section data-risk-detail className="panel min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="text-[20px] font-bold tabular-nums text-[var(--ink)]">{item.applicant_id}</span>
-          <span className="text-[14px] text-[var(--ink-muted)] truncate">{item.request_id || item.job_id}</span>
+          <span className="text-[20px] font-bold tabular-nums text-[var(--ink)]" title={`수험번호 ${item.applicant_id}`}>{item.applicant_id}</span>
+          <span className="text-[14px] text-[var(--ink-muted)] truncate" title={nameOf(item)}>{nameOf(item)}</span>
           <span className="text-[13.5px] font-semibold text-[var(--bad)]">{flag ? flagLabel(item.risk_type) : shortLabel(item)}</span>
         </div>
         <div className="flex gap-2">
@@ -427,11 +429,11 @@ function RiskDetail({ item, prev, next, onLog }: { item: TuringRiskItem; prev?: 
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-3 rounded-xl border border-[var(--line)] divide-x divide-[var(--line)]">
+      <div className="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.7fr)] rounded-xl border border-[var(--line)] divide-x divide-[var(--line)]">
         {[
-          ["충실성 점수", item.score != null ? item.score.toFixed(1) : "-"],
+          ["정합률", item.score != null ? `${item.score.toFixed(1)}%` : "-"],
           ["원문에 없음", `${missCount(item)}개`],
-          ["검사 · 확인", item.checked != null ? `${item.checked} · ${item.confirmed ?? 0}` : "-"],
+          ["검사 · 확인", item.checked != null ? `검사\u00a0${item.checked} ·\u00a0확인\u00a0${item.confirmed ?? 0}` : "-"],
         ].map(([label, value]) => (
           <div key={label} className="px-4 py-3">
             <div className="text-[12.5px] text-[var(--ink-muted)]">{label}</div>
@@ -506,11 +508,14 @@ function MetricCard({ card, values, active, onPick }: { card: TuringCard; values
   const title = detailLine(card) ?? undefined;
   const body = (
     <>
-      <div className="text-[13.5px] font-semibold text-[var(--ink-2)] leading-snug min-h-[36px]">{card.name}</div>
+      <div className="text-[13.5px] font-semibold text-[var(--ink-2)] leading-snug min-h-[36px]">
+        {card.name}
+        <span className="block mt-0.5 break-keep text-[11px] font-normal text-[var(--ink-soft)]">{goodWay(card.id)}</span>
+      </div>
       {/* 앞 기간과의 변화 표시는 당장 빼 둠(CHG-004). API 의 delta 는 그대로 */}
-      <div className="mt-1 numeral text-[28px] leading-none text-[var(--ink)]">{fmtValue(card)}</div>
+      <div className="mt-1 numeral text-[24px] leading-none whitespace-nowrap text-[var(--ink)]">{fmtValue(card)}</div>
       <div className="mt-1.5 text-[12.5px] text-[var(--ink-muted)] tabular-nums truncate">{den ?? " "}</div>
-      <div className="mt-2"><Spark values={values} /></div>
+      {values.filter((v) => v != null).length > 1 && <div className="mt-2"><Spark values={values} /></div>}
       {title && <span className="sr-only">{title}</span>}
     </>
   );
@@ -527,6 +532,8 @@ function MetricCard({ card, values, active, onPick }: { card: TuringCard; values
 // 분석 건별 값을 요청 시각 순으로 잇는 작은 선. 값이 없는 건에서 끊김
 function Spark({ values }: { values: (number | null)[] }) {
   const nums = values.filter((v): v is number => v != null);
+  // 값이 하나면 이을 선이 없어 자리를 비움
+  if (nums.length < 2) return null;
   const W = 120, H = 28;
   const lo = Math.min(...nums), hi = Math.max(...nums);
   const x = (i: number) => (values.length < 2 ? W / 2 : (i * W) / (values.length - 1));
@@ -564,9 +571,9 @@ const day = (t: number) => {
 };
 
 // 가로축은 분석 순서(한 건 한 칸, 눈금은 요청 날짜). 같은 날 여러 건도 나란히 찍힘
-function Trend({ data, card, height, note }: { data: TuringMetricsResponse; card: TuringCard; height: number; note: string }) {
+function Trend({ data, card, height, note }: { data: TuringMetricsResponse; card: TuringCard; height: number; note?: string }) {
   const values = series(data, card.id);
-  const points = data.jobs.map((j, i) => ({ i, t: Date.parse(j.created_at), name: j.request_id || j.job_id, value: values[i] }));
+  const points = data.jobs.map((j, i) => ({ i, t: Date.parse(j.created_at), name: nameOf(j), value: values[i] }));
   const missing = points.filter((p) => p.value == null).length;
   // 퍼센트 지표는 5 단위 눈금으로 100 을 넘지 않게 함
   const nums = values.filter((v): v is number => v != null);
@@ -574,6 +581,11 @@ function Trend({ data, card, height, note }: { data: TuringMetricsResponse; card
   const lo = pct ? Math.max(0, Math.floor((Math.min(...nums) - 1) / 5) * 5) : 0;
   const hi = pct ? Math.min(100, Math.ceil((Math.max(...nums) + 1) / 5) * 5) : 0;
   const step = hi - lo > 40 ? 10 : 5;
+  // 점이 하나뿐이면 이을 선도 견줄 점도 없어 안내를 뺌
+  const caption = nums.length > 1 && [
+    ["점 하나가 분석 한 건입니다", note].filter(Boolean).join(". "),
+    missing > 0 && `값이 없는 분석 ${missing}건은 선이 끊깁니다`,
+  ].filter(Boolean).join(" · ");
   return (
     <>
       <div style={{ height }}>
@@ -597,9 +609,7 @@ function Trend({ data, card, height, note }: { data: TuringMetricsResponse; card
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <div className="mt-2 text-[12.5px] text-[var(--ink-muted)]">
-        {note}{missing > 0 && ` · 값이 없는 분석 ${missing}건은 선이 끊깁니다`}
-      </div>
+      {caption && <div className="mt-2 text-[12.5px] text-[var(--ink-muted)]">{caption}</div>}
     </>
   );
 }

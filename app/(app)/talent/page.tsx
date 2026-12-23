@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ListChecks, Plus, X } from "lucide-react";
+import { ListChecks, Pencil, Plus, X } from "lucide-react";
 import PageHeader from "@/components/page-header";
-import { ExperimentalBadge } from "@/components/mock-mark";
 import { Bar, Skeleton, SkeletonCells } from "@/components/page-skeleton";
+import { formatStamp } from "@/lib/format-date";
 import { useFocusTrap } from "@/lib/use-focus-trap";
+import { nameOf } from "../jobs/job-list";
 import { api, ApiError, type JobSummary, type TalentAxis, type TalentCriteria, type TalentCriterion, type TalentCriterionInput, type TalentPreviewRow } from "@/lib/api";
 
 type Form = TalentCriterionInput & { item_id: string | null; updated_at: string; saved_name: string };
@@ -130,12 +131,12 @@ export default function TalentCriteriaPage() {
   }
 
   return (
-    <div className="px-8 lg:px-12 py-9 max-w-[1400px] mx-auto fade-up">
+    <div className="px-6 lg:px-10 py-9 max-w-[1480px] mx-auto fade-up">
       <PageHeader
         eyebrow="지원자 분석"
         icon={ListChecks}
         title="인재상 기준"
-        description="인재상 유형별 문항과 판정 기준입니다. 수정한 내용은 지원자 상세의 인재상에 바로 반영됩니다. 판정 기준을 고치거나 새로 추가한 문항은 판정 기준이 마련될 때까지 N 으로 표시됩니다."
+        description={<>인재상 유형별 문항과 판정 기준입니다. 수정한 내용은 지원자 상세의 인재상에 바로 반영됩니다. 판정 기준을 고치거나 새로 추가한 문항은 판정 기준이 마련될 때까지 <abbr title="판정 불가">N</abbr> 으로 표시됩니다.</>}
         wideDescription
       />
 
@@ -144,7 +145,7 @@ export default function TalentCriteriaPage() {
       ) : !data ? (
         // 화면 머리 아래는 버튼·표 머리글까지 막대로 둠
         <Skeleton label="인재상 기준을 불러오는 중입니다" className="mt-8 flex gap-6 items-start">
-          <div className="w-[210px] shrink-0 flex flex-col gap-3">
+          <div className="w-[168px] shrink-0 flex flex-col gap-3">
             <Bar className="h-10 w-full" />
             <div className="space-y-0.5 px-0.5 py-1.5 rounded-[10px] border border-[var(--line-strong)] bg-[var(--paper)]">
               {Array.from({ length: 12 }).map((_, i) => (
@@ -162,8 +163,8 @@ export default function TalentCriteriaPage() {
             </div>
             <table className="w-full text-[14.5px] border-collapse">
               <thead>
-                <tr className="text-left text-[13px] text-[var(--ink-muted)] border-b border-[var(--line)]">
-                  {["w-[44px]", "w-[150px]", "", "", "w-[200px]"].map((w, i) => (
+                <tr className="text-left text-[13.5px] text-[var(--ink-muted)] border-b border-[var(--line)]">
+                  {["w-[44px]", "w-[112px]", "", "", "w-[84px]"].map((w, i) => (
                     <th key={i} className={`py-2.5 pr-3 ${w}`}><Bar className="h-4 w-10" /></th>
                   ))}
                 </tr>
@@ -177,7 +178,7 @@ export default function TalentCriteriaPage() {
       ) : (
         <div className="mt-8 flex gap-6 items-start">
           {/* 목록만 따로 스크롤(스크롤바는 올렸을 때만), 화면을 내려도 따라옴. 유형 추가는 목록 위 버튼 */}
-          <div className="w-[210px] shrink-0 md:sticky md:top-6 flex flex-col gap-3 max-h-[calc(100vh-48px)]">
+          <div className="w-[168px] shrink-0 md:sticky md:top-6 flex flex-col gap-3 max-h-[calc(100vh-48px)]">
             <button type="button" className="btn-ghost shrink-0 flex items-center justify-center gap-1.5" onClick={() => openAxis(null)}>
               <Plus size={16} aria-hidden="true" /> 유형 추가
             </button>
@@ -196,7 +197,7 @@ export default function TalentCriteriaPage() {
                   <span>
                     {a.no}. {a.axis}
                   </span>
-                  <span className={`text-[13px] tabular-nums ${a.no === axis?.no ? "text-white" : "text-[var(--ink-muted)]"}`}>{a.items.length}</span>
+                  <span className={`shrink-0 whitespace-nowrap text-[13px] tabular-nums ${a.no === axis?.no ? "text-white" : "text-[var(--ink-muted)]"}`}>{a.items.length}문항</span>
                 </button>
               ))}
             </nav>
@@ -206,13 +207,12 @@ export default function TalentCriteriaPage() {
             <div className="flex items-center justify-between gap-4 pb-3.5 mb-2 border-b border-[var(--line)]">
               <div className="flex items-center gap-2.5">
                 <span className="mark" />
-                <h2 className="text-[16px] font-bold tracking-[-0.01em] text-[var(--ink)]">
+                <h2 className="text-[20px] font-bold tracking-[-0.01em] text-[var(--ink)]">
                   {axis?.no}. {axis?.axis}
                 </h2>
-                <ExperimentalBadge />
                 {axis && (
-                  <button type="button" className="px-2 py-1 text-[14px] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:underline" onClick={() => openAxis(axis)}>
-                    수정
+                  <button type="button" className="inline-flex items-center gap-[5px] px-[9px] py-[3px] border border-[var(--line-strong)] rounded-[2px] text-[13.5px] text-[var(--ink)] hover:border-[var(--ink)]" onClick={() => openAxis(axis)}>
+                    <Pencil size={13} aria-hidden="true" /> 수정
                   </button>
                 )}
               </div>
@@ -228,12 +228,12 @@ export default function TalentCriteriaPage() {
             ) : (
               <table className="w-full text-[14.5px] border-collapse">
                 <thead>
-                  <tr className="text-left text-[13px] text-[var(--ink-muted)] border-b border-[var(--line)]">
+                  <tr className="text-left text-[13.5px] text-[var(--ink-muted)] border-b border-[var(--line)]">
                     <th className="py-2.5 pr-3 w-[44px] font-medium">번호</th>
-                    <th className="py-2.5 pr-3 w-[150px] font-medium">문항 이름</th>
+                    <th className="py-2.5 pr-3 w-[112px] font-medium">문항 이름</th>
                     <th className="py-2.5 pr-3 font-medium">질문</th>
                     <th className="py-2.5 pr-3 font-medium">판정 기준</th>
-                    <th className="py-2.5 w-[200px] font-medium">{counted ? "판정 수, 신고 수" : "판정 방식"}</th>
+                    <th className={`py-2.5 font-medium ${counted ? "w-[84px]" : "w-[200px]"}`}>{counted ? "판정 수 · 신고 수" : "판정 방식"}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -254,7 +254,9 @@ export default function TalentCriteriaPage() {
                       <td className="py-3 text-[13.5px]">
                         {counted ? (
                           <span className="tabular-nums text-[var(--ink)]">
-                            판정 {it.judged_count ?? 0}, 신고 {it.report_count ?? 0}
+                            판정 {it.judged_count ?? 0}
+                            <br />
+                            신고 {it.report_count ?? 0}
                           </span>
                         ) : it.judged_by === "code" ? (
                           <span className="text-[var(--ink)]">규칙 판정</span>
@@ -331,7 +333,7 @@ export default function TalentCriteriaPage() {
                     삭제
                   </button>
                 )}
-                <button type="button" className="btn-ghost" onClick={() => setForm(null)} disabled={saving}>
+                <button type="button" className="btn-ghost py-[calc(0.72rem-1px)]! px-[calc(1.35rem-1px)]! text-[0.95rem]!" onClick={() => setForm(null)} disabled={saving}>
                   취소
                 </button>
                 <button type="submit" className="btn-primary" disabled={saving}>
@@ -381,7 +383,7 @@ export default function TalentCriteriaPage() {
                     삭제
                   </button>
                 )}
-                <button type="button" className="btn-ghost" onClick={() => setAxisForm(null)} disabled={saving}>
+                <button type="button" className="btn-ghost py-[calc(0.72rem-1px)]! px-[calc(1.35rem-1px)]! text-[0.95rem]!" onClick={() => setAxisForm(null)} disabled={saving}>
                   취소
                 </button>
                 <button type="submit" className="btn-primary" disabled={saving}>
@@ -445,7 +447,7 @@ function Preview({ axisNo, form }: { axisNo: number; form: Form }) {
           <option value="">분석 선택</option>
           {jobs.map((j) => (
             <option key={j.job_id} value={j.job_id}>
-              {(j.request_id || j.job_id).replace(/^excel:/, "")}
+              {nameOf(j)}{!j.request_id && ` · ${formatStamp(j.created_at)}`}
             </option>
           ))}
         </select>

@@ -1,5 +1,6 @@
+import { ChevronRight } from "lucide-react";
 import type { AiDetection } from "@/lib/api";
-import type { AiDetectionCharExplanation, AiDetectionStyleExplanation } from "@/lib/ai-detection";
+import { raisedShare, type AiDetectionCharExplanation, type AiDetectionStyleExplanation } from "@/lib/ai-detection";
 import { aiAnalysisTime, aiDetectionStatus, aiUsageHeadline } from "@/lib/ai-usage";
 
 function PatternExcerpt({ item }: { item: AiDetectionCharExplanation["items"][number] }) {
@@ -11,10 +12,12 @@ function PatternExcerpt({ item }: { item: AiDetectionCharExplanation["items"][nu
   </blockquote>;
 }
 
+const inChars = (feature: string) => feature.startsWith("sent_mean") || feature.startsWith("sent_std");
+
 /** 특징 종류에 맞춘 값 표시. 비율은 %, 문장 길이는 글자 수 */
 function styleValue(feature: string, v: number | null): string {
   if (v === null) return "해당 자리 없음";
-  if (feature.startsWith("sent_mean") || feature.startsWith("sent_std")) return `${v.toFixed(1)}자`;
+  if (inChars(feature)) return `${v.toFixed(1)}자`;
   if (feature.startsWith("sent_cv") || feature.startsWith("mattr50")) return v.toFixed(2);
   return `${(v * 100).toFixed(2)}%`;
 }
@@ -25,56 +28,51 @@ function DirectionTag({ raises }: { raises: boolean }) {
   </span>;
 }
 
-/** 영향이 큰 항목을 한두 문장으로. 예: "연결어미 뒤 쉼표 비율이 높고 괄호 비율이 낮아 점수가 올라갔습니다." */
-function styleSummary(items: AiDetectionStyleExplanation["items"]): string {
-  const subj = (n: string) => n + ((n.charCodeAt(n.length - 1) - 0xac00) % 28 ? "이" : "가");
-  const parts = (raises: boolean, n: number) => {
-    const seen = new Set<string>();
-    return items.filter((i) => (i.direction === "raises") === raises && i.value !== null).flatMap((i) => {
-      const name = i.label.split(" · ")[0].replace(/\(.*\)$/, "");
-      if (seen.has(name) || seen.size >= n) return [];
-      seen.add(name);
-      return [{ name, high: i.value! > i.reference }];
-    });
-  };
-  // 같은 항목의 평균·최저값이 반대 방향일 수 있어 올린 쪽에 쓴 이름은 낮춘 쪽에서 뺌
-  const up = parts(true, 2), down = parts(false, 3).filter((d) => !up.some((u) => u.name === d.name)).slice(0, 1);
-  return [
-    up.length ? up.map((p, k) => `${subj(p.name)} ${p.high ? (k < up.length - 1 ? "높고" : "높아") : (k < up.length - 1 ? "낮고" : "낮아")}`).join(" ") + " 점수가 올라갔습니다." : "",
-    down.length ? `${subj(down[0].name)} ${down[0].high ? "높은" : "낮은"} 점은 점수를 낮췄습니다.` : "",
-  ].filter(Boolean).join(" ");
-}
-
-function StyleItems({ explanation }: { explanation: AiDetectionStyleExplanation }) {
+function StyleItems({ result, explanation }: { result: NonNullable<AiDetection["last_success"]>; explanation: AiDetectionStyleExplanation }) {
   if (!explanation.items.length) return <p>표시할 수 있는 항목이 없습니다.</p>;
   const columns = [true, false].map((raises) => ({ raises, items: explanation.items.filter((i) => (i.direction === "raises") === raises) }));
-  const top = Math.max(...explanation.items.map((i) => Math.abs(i.contribution)));
-  const summary = styleSummary(explanation.items);
+  const share = raisedShare(explanation, result.calibration_version);
+  const compared = result.threshold_applied !== false;
   return <>
-    {summary && <p className="font-semibold">{summary}</p>}
+    {share !== null && <div>
+      <div className="grid grid-cols-3 text-[15px]">
+        <span className="font-bold text-[var(--bad)]">점수를 높인 쪽</span>
+        <span className="text-center text-[var(--ink-muted)]">{compared && `기준 ${result.threshold_score.toFixed(1)}점`}</span>
+        <span className="text-right font-bold text-[var(--good)]">점수를 낮춘 쪽</span>
+      </div>
+      <div role="img" aria-label={`점수를 높인 쪽 ${Math.round(share)}%, 점수를 낮춘 쪽 ${100 - Math.round(share)}%`} className="relative mt-1.5">
+        <div className="flex h-3.5 overflow-hidden rounded-full bg-[var(--good)]">
+          <div className="bg-[var(--bad)]" style={{ width: `${share}%` }} />
+        </div>
+        {compared && <div className="absolute -inset-y-1 left-1/2 w-0.5 -translate-x-1/2 bg-[var(--ink)]" />}
+      </div>
+    </div>}
+    <p className="text-[15px] text-[var(--ink-muted)]">항목의 막대는 옆에 적힌 수치를 나타냅니다.</p>
     <div className="grid gap-x-10 gap-y-4 md:grid-cols-2">
       {columns.map(({ raises, items }) => <div key={String(raises)}>
         <DirectionTag raises={raises} />
         {items.length ? <ul className="mt-1 divide-y divide-[var(--line)] border-y border-[var(--line)]">
           {items.map((item) => {
             const [name, scope] = item.label.split(" · ");
-            // 막대 길이 = 표시한 항목 중 가장 큰 영향 대비 이 항목의 영향
-            const fill = top > 0 ? Math.abs(item.contribution) / top * 100 : null;
+            // 같은 항목의 평균과 가장 낮은 값이 같이 뽑히면 이름만으로 구별이 안 돼 구분 말을 남김
+            const twin = items.some((o) => o !== item && o.label.split(" · ")[0] === name);
+            // 막대 길이 = 옆에 적힌 수치 그대로. 0 이면 막대가 없고 100(%, 자)부터 가득 참
+            const fill = item.value === null ? null : Math.min(100, inChars(item.feature) ? item.value : item.value * 100);
             return <li key={item.feature} className="break-inside-avoid py-3">
-              <div className="flex items-baseline justify-between gap-4">
+              <div className="flex items-baseline gap-2.5">
                 <span className="font-semibold">{name}</span>
-                <span className="shrink-0 font-semibold tabular-nums">{styleValue(item.feature, item.value)}</span>
+                {twin && scope && <span className="text-[15px] text-[var(--ink-muted)]">{scope}</span>}
+                <span className="shrink-0 text-[15px] tabular-nums text-[var(--ink-muted)]">{styleValue(item.feature, item.value)}</span>
               </div>
               {fill !== null && <div className="relative mt-1.5 h-2 rounded-full bg-[var(--line)]" aria-hidden>
                 <div className={`h-full rounded-full ${raises ? "bg-[var(--bad)]" : "bg-[var(--good)]"}`} style={{ width: `${fill}%` }} />
               </div>}
-              <p className="mt-1 text-[15px] text-[var(--ink-muted)]">{[scope, item.value === null ? "" : `${item.value > item.reference ? "높아서" : "낮아서"} ${raises ? "AI 글" : "사람 글"}에 가까움`].filter(Boolean).join(" · ")}</p>
+              {item.value !== null && <p className="mt-1 text-[15px] text-[var(--ink-muted)]">{`${item.value > item.reference ? "높아서" : "낮아서"} ${raises ? "AI 글" : "사람 글"}에 가까움`}</p>}
             </li>;
           })}
         </ul> : <p className="mt-1">없음</p>}
       </div>)}
     </div>
-    <p className="text-[15px] text-[var(--ink-muted)]">막대 길이는 점수에 준 영향의 크기입니다. 영향이 큰 항목만 표시합니다.</p>
   </>;
 }
 
@@ -92,7 +90,7 @@ function CharItems({ explanation }: { explanation: AiDetectionCharExplanation })
 }
 
 /** Rendering and printing only read stored results. */
-export default function AiUsageSection({ detection }: { detection?: AiDetection }) {
+export default function AiUsageSection({ detection, purged }: { detection?: AiDetection; purged?: boolean }) {
   const result = detection?.last_success;
   const explanation = result?.explanation;
   const headline = aiUsageHeadline(detection);
@@ -102,11 +100,12 @@ export default function AiUsageSection({ detection }: { detection?: AiDetection 
   const warnings = result?.warnings.filter((w) => !w.includes("연구용 POC") && !w.startsWith("이 점수는 AI 작성 확률")) ?? [];
   return (
     <div className="space-y-6 text-base leading-7">
+      <p>높은 점수나 강조된 항목만으로 AI 사용을 확정하지 말고, 자기소개서 내용과 함께 검토해 주십시오.</p>
       <section aria-label="AI 검토 결과 요약">
-        <p className="font-medium text-[var(--ink-muted)]">AI 의심 점수</p>
+        <p className="font-medium text-[var(--ink-muted)]">AI 사용 의심도</p>
         <p className="mt-1 tabular-nums">
           <span className="text-[44px] font-bold leading-none text-[var(--ink)]">{result ? headline.value : "-"}</span>
-          {result && <span className="ml-1 font-medium text-[var(--ink-muted)]">/ 100</span>}
+          {result && <span className="ml-1 font-medium text-[var(--ink-muted)]">/ 100점</span>}
         </p>
         <p className="mt-2 text-[15px] text-[var(--ink-muted)]">
           {aiDetectionStatus(detection)}
@@ -116,17 +115,18 @@ export default function AiUsageSection({ detection }: { detection?: AiDetection 
         {result && detection?.status !== "succeeded" && <p className="mt-2">마지막으로 성공한 검토 결과입니다.</p>}
       </section>
 
-      <section aria-label={isChar ? "점수에 영향을 준 표현" : "점수에 영향을 준 문체 항목"} className="space-y-3">
-        <h3 className="text-lg font-bold">{isChar ? "점수에 영향을 준 표현" : "점수에 영향을 준 문체 항목"}</h3>
-        {explanation?.version === "style-contribution-v1" ? <StyleItems explanation={explanation} />
+      <section hidden={purged && !result} aria-label={isChar ? "점수에 영향을 준 표현" : "점수에 영향을 준 문체 항목"} className="space-y-3">
+        <h3 className="text-[17px] font-bold">{isChar ? "점수에 영향을 준 표현" : "점수에 영향을 준 문체 항목"}</h3>
+        {explanation?.version === "style-contribution-v1" ? <StyleItems result={result!} explanation={explanation} />
           : explanation ? <CharItems explanation={explanation} />
-          : <p>{result ? "이전 분석 결과에는 근거가 저장되어 있지 않습니다. ‘AI 검토 실행’을 다시 누르면 함께 저장됩니다." : "AI 검토를 실행하면 점수와 문체 항목이 표시됩니다."}</p>}
+          : <p>{result ? "이전 분석 결과에는 근거가 저장되어 있지 않습니다. ‘AI 재검토’를 누르면 함께 저장됩니다." : "AI 검토를 실행하면 점수와 문체 항목이 표시됩니다."}</p>}
       </section>
 
-      <p>높은 점수나 강조된 항목만으로 AI 사용을 확정하지 말고, 자기소개서 내용과 함께 검토해 주십시오.</p>
-
-      <details className="break-words border-t border-[var(--line-strong)] pt-4">
-        <summary className="cursor-pointer font-semibold">분석 방법 및 세부정보</summary>
+      <details className="group break-words border-t border-[var(--line-strong)] pt-4">
+        <summary className="flex cursor-pointer list-none items-center gap-1.5 font-semibold [&::-webkit-details-marker]:hidden">
+          <ChevronRight size={16} aria-hidden className="transition group-open:rotate-90" />
+          분석 방법 및 세부정보
+        </summary>
         <dl className="mt-3 grid grid-cols-[6rem_1fr] gap-x-4 gap-y-2 text-[15px]">
           <dt className="text-[var(--ink-muted)]">재는 것</dt>
           <dd>{isChar ? "자기소개서의 2~4글자 표현 패턴" : <>

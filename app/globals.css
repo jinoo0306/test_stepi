@@ -210,8 +210,11 @@ html { scrollbar-gutter: stable; }
   margin-bottom: 1.1rem;
   border-bottom: 1px solid var(--line);
 }
-/* section accent marker: vertical bar before a heading (replaces numbering) */
+/* 구역 제목 앞 주황 막대는 화면에서 뺌(화면 QA D13). 인쇄 화면만 남김 */
 .mark {
+  display: none;
+}
+.print-page .mark {
   display: inline-block;
   height: 1.05em;
   width: 4px;
@@ -245,7 +248,7 @@ html { scrollbar-gutter: stable; }
   letter-spacing: 0.01em;
   transition: background 0.15s ease, color 0.15s ease;
 }
-.btn-ghost:hover { background: var(--ink); color: #fff; }
+.btn-ghost:not(:disabled):hover { background: var(--ink); color: #fff; }
 
 .input {
   background: var(--paper);

@@ -1,23 +1,35 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Loader2, RefreshCw } from "lucide-react";
 import { failText, api, type DeptFitResponse } from "@/lib/api";
 import DeptFitList from "@/components/dept-fit-list";
 import { Bar, Skeleton } from "@/components/page-skeleton";
 
+// 재계산 뒤 다시 읽는 간격과 기다리는 한도. 한도는 임시값임
+const POLL_MS = 5000;
+const RECOMPUTE_WAIT_MS = 3 * 60_000;
+
 export default function DeptFitV2Section({
   jobId,
   applicantId,
   scoreOnly = false,
+  readOnly = false,
 }: {
   jobId: string;
   applicantId: string;
   scoreOnly?: boolean;
+  /** 리뷰어(ACCT-002). 재계산 단추 없음 */
+  readOnly?: boolean;
 }) {
   const [data, setData] = useState<DeptFitResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [enqueuing, setEnqueuing] = useState(false);
+  const key = `${jobId}/${applicantId}`;
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const enqueuing = busyKey === key;
+  const router = useRouter();
+  const polling = useRef<object | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -35,18 +47,41 @@ export default function DeptFitV2Section({
   useEffect(() => {
     refresh();
   }, [refresh]);
+  // 다른 지원자로 옮기거나 화면을 떠나면 다시 읽기를 멈춤
+  useEffect(() => () => { polling.current = null; setBusyKey(null); }, [jobId, applicantId]);
 
+  // 재계산은 워커가 뒤에서 하므로 계산 시각이 바뀔 때까지 다시 읽고, 바뀌면 위쪽 상위 부서 칸도 다시 그림
   const onRecompute = async () => {
-    setEnqueuing(true);
+    const before = data?.computed_at ?? null;
+    setBusyKey(key);
     try {
       await api.recomputeDeptFit(jobId, applicantId);
-      // 5초 후 1회 폴링
-      setTimeout(refresh, 5000);
     } catch (e) {
       setError(failText(e, "재계산에 실패하였습니다."));
-    } finally {
-      setEnqueuing(false);
+      setBusyKey(null);
+      return;
     }
+    const run = {};
+    polling.current = run;
+    const until = Date.now() + RECOMPUTE_WAIT_MS;
+    const tick = async () => {
+      if (polling.current !== run) return;
+      const res = await api.getDeptFit(jobId, applicantId).catch(() => null);
+      if (polling.current !== run) return;
+      if (res && res.computed_at !== before) {
+        setData(res);
+        setError(null);
+        router.refresh();
+      } else if (Date.now() < until) {
+        setTimeout(tick, POLL_MS);
+        return;
+      } else {
+        setError("재계산이 끝나지 않았습니다. 잠시 후 새로고침해 주십시오.");
+      }
+      polling.current = null;
+      setBusyKey(null);
+    };
+    setTimeout(tick, POLL_MS);
   };
 
   if (loading) {
@@ -77,7 +112,11 @@ export default function DeptFitV2Section({
     );
   }
 
-  const errorLine = error && <p className="mt-2 text-[12px] text-red-600 break-all">{error}</p>;
+  // 원문을 지운 분석은 재계산이 늘 409 라 단추를 끄고 까닭을 단추 옆에 둠(단추 없는 리뷰어 화면은 안 보임)
+  const purged = !!data?.sources_purged && !readOnly;
+  const note = purged ? "원문을 삭제하여 이 분석에서는 재계산할 수 없습니다." : error;
+  const noteCls = `text-[13px] ${purged ? "text-[var(--ink-muted)]" : "text-red-600"} break-all`;
+  const errorLine = note && <p className={`mt-2 ${noteCls}`}>{note}</p>;
 
   if (data?.skipped) {
     return (
@@ -98,14 +137,14 @@ export default function DeptFitV2Section({
           <p className="text-[15px] text-[var(--ink-muted)]">
             채점 결과가 없습니다. 자기소개서와 논문 분석이 모두 완료되면 자동으로 산출됩니다.
           </p>
-          <button
+          {!readOnly && <button
             onClick={onRecompute}
-            disabled={enqueuing}
+            disabled={enqueuing || purged}
             className="h-8 px-2.5 text-[13px] inline-flex items-center gap-1.5 whitespace-nowrap rounded-[2px] border border-[var(--line-strong)] text-[var(--ink-muted)] hover:bg-[var(--bg-2)] transition disabled:opacity-50"
           >
             {enqueuing ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} strokeWidth={1.8} />}
             수동 재계산
-          </button>
+          </button>}
         </div>
         {errorLine}
       </div>
@@ -118,19 +157,21 @@ export default function DeptFitV2Section({
       items={data.items}
       computedAt={data.computed_at}
       action={
-        <button
-          onClick={onRecompute}
-          disabled={enqueuing}
-          data-print-hide
-          className="h-8 px-2.5 text-[13px] inline-flex items-center gap-1.5 whitespace-nowrap rounded-[2px] border border-[var(--line-strong)] text-[var(--ink-muted)] hover:bg-[var(--bg-2)] transition disabled:opacity-50"
-          title="강제 재계산"
-        >
-          {enqueuing ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} strokeWidth={1.8} />}
-          재계산
-        </button>
+        !readOnly && <span className="inline-flex items-center gap-3" data-print-hide>
+          {note && <span role={purged ? undefined : "alert"} className={noteCls}>{note}</span>}
+          <button
+            onClick={onRecompute}
+            disabled={enqueuing || purged}
+            className="h-8 px-2.5 text-[13px] inline-flex items-center gap-1.5 whitespace-nowrap rounded-[2px] border border-[var(--line-strong)] text-[var(--ink-muted)] hover:bg-[var(--bg-2)] transition disabled:opacity-50"
+            title="강제 재계산"
+          >
+            {enqueuing ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} strokeWidth={1.8} />}
+            재계산
+          </button>
+        </span>
       }
     />
-    {errorLine}
+    {readOnly && errorLine}
     </>
   );
 }

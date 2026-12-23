@@ -8,7 +8,7 @@ import { Bar, Skeleton } from "@/components/page-skeleton";
 export default function Loading() {
   const { id } = useParams<{ id: string }>();
   return (
-    <div className="px-8 lg:px-12 py-9 max-w-[1400px] mx-auto">
+    <div className="px-6 lg:px-10 py-9 max-w-[1480px] mx-auto">
       <PageHeader
         back={{ href: `/jobs/${id}`, label: "분석 보고" }}
         eyebrow="지원자 분석"

@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore, useCallback } from "react";
 import { SELECTED_TALENT_NOS } from "./talent-types";
-import { ApiError, api, type TalentSetPayload } from "./api";
+import { ApiError, api, isNotFound, type TalentSetPayload } from "./api";
 
 /**
  * 선정 인재상 세트: 분석 하나마다 따로 저장함
@@ -138,6 +138,8 @@ export type TalentSnapshot = {
   status: TalentStatus;
   /** 서버에 저장된 세트 대신 기본 예시를 보여주는지 여부 */
   isDefault: boolean;
+  /** 분석이 없거나 삭제 항목에 있음(404, 410). 사이드바가 이 분석 메뉴를 숨김 */
+  missing?: boolean;
 };
 
 /**
@@ -148,10 +150,11 @@ export type TalentSnapshot = {
 const cache = new Map<string, TalentSnapshot>();
 const LOADING: TalentSnapshot = { sets: DEFAULT_TALENT_SETS, status: "loading", isDefault: true };
 const FAILED: TalentSnapshot = { sets: DEFAULT_TALENT_SETS, status: "error", isDefault: true };
+const MISSING: TalentSnapshot = { ...FAILED, missing: true };
 /**
  * 이미 서버에 물어본 분석.
  *
- * 실패해도 여기서 빼지 않음. getSnapshot 은 렌더마다 여러 번 불리므로,
+ * 실패해도 여기서 빼지 않음(삭제 항목 410 만 뺌). getSnapshot 은 렌더마다 여러 번 불리므로,
  * 빼면 곧바로 다시 요청하고 또 실패하고를 끝없이 반복해 브라우저가 멎음.
  * 재시도는 사용자가 새로고침할 때(모듈이 다시 평가될 때) 자연히 일어남
  */
@@ -175,7 +178,10 @@ function loadOnce(jobId: string): void {
       // 서버가 죽었거나 분석이 없음. 화면은 기본 세트로 그리되 status 를 error 로
       // 남겨, 그 값을 저장해 서버를 덮어쓰는 일이 없게 함
       console.warn("[talent-selection] 불러오기 실패:", e);
-      cache.set(jobId, FAILED);
+      // 삭제 항목에 있는 분석(410)은 복구한 뒤 다시 열면 새로 읽게 기억에서 뺌
+      const trashed = e instanceof ApiError && e.status === 410;
+      if (trashed) fetched.delete(jobId);
+      cache.set(jobId, trashed || isNotFound(e) ? MISSING : FAILED);
       notify();
     });
 }

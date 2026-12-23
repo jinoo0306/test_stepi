@@ -1,6 +1,7 @@
 "use client";
 
-import type { PrelimCommittee } from "@/lib/api";
+import type { PrelimCommittee, PrelimOrgRow } from "@/lib/api";
+import { formatStamp } from "@/lib/format-date";
 import { Dash, Fold, OUT_STAGES, STAGES, XBtn, Y2, shownNo, y2Word } from "./parts";
 import { useColFilter } from "./col-filter";
 import type { Ctx } from "./result-view";
@@ -27,24 +28,61 @@ function ComHead() {
         <th style={{ width: "29%" }}>섭외 회차</th>
         <th style={{ width: "8%" }}>성명</th>
         <th>소속</th>
-        <th style={{ width: "14%" }}>직급(직위)</th>
+        <th style={{ width: "14%" }}>직급/직위</th>
         <th style={{ width: "15%" }}>구분</th>
       </tr>
     </thead>
   );
 }
 
+function OrgTable({ rows }: { rows: PrelimOrgRow[] }) {
+  return (
+    <div className="tblwrap">
+      <table className="dtable">
+        <thead>
+          <tr>
+            <th>제척대상 기관명</th>
+            {/* 둘로 나눈 좁은 표에서도 머리글이 두 줄로 꺾이지 않게 함 */}
+            <th style={{ width: 90, whiteSpace: "nowrap" }}>지원자 수</th>
+            <th style={{ width: 90, whiteSpace: "nowrap" }}>경력 건수</th>
+            <th style={{ width: 110, whiteSpace: "nowrap" }}>2년 이내 건수</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length ? (
+            rows.map((r) => (
+              <tr key={r.org}>
+                <td className="nm">{r.org}</td>
+                <td className="mono">{r.people}명</td>
+                <td className="mono">{r.count}건</td>
+                <td className="mono">{r.within}건</td>
+              </tr>
+            ))
+          ) : (
+            <tr>
+              <td colSpan={4} className="no2">
+                이 전형에 남아 있는 지원자 중 2년 이내 재직 이력이 있는 외부 경력기관이 없습니다.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const ORG_KINDS = ["NRC", "NST"];
 const STAGE_ORDER: Record<string, number> = { 서류: 0, 필기: 1, 면접: 2 };
 
 /** 섭외 회차(날짜·공고·직군·고용형태·전형)마다 맨 앞 '섭외 회차' 칸을 합쳐 그 회차 위원을 나열. 최근 날짜 먼저, 날짜가 없는 옛 명단은 뒤에 */
-function ComGroups({ list, full }: { list: PrelimCommittee[]; full?: boolean }) {
+function ComGroups({ list }: { list: PrelimCommittee[] }) {
   const groups = new Map<string, { label: string; date: string; stage: string; rest: string; order: number; people: { c: PrelimCommittee; title: string }[] }>();
   for (const c of list) {
     // 날짜를 싣기 전 API 응답이면 공고·직군(src)만
     const rounds: NonNullable<PrelimCommittee["rounds"]> = c.rounds ?? c.src.map((s) => ({ date: null, recruitment: s, job_group: null, employment: null, stage: null }));
     for (const r of rounds) {
       const head = [r.recruitment, r.job_group].filter(Boolean).join(" ");
-      const rest = head && r.employment ? `${head}(${r.employment})` : head || r.employment || "";
+      const rest = head + (r.employment ? `(${r.employment})` : "");
       const label = [r.date, rest, r.stage].filter(Boolean).join(" · ") || "섭외 심사위원";
       const g = groups.get(label) ?? { label, date: r.date ?? "", stage: r.stage ?? "", rest, order: STAGE_ORDER[r.stage ?? ""] ?? 3, people: [] };
       // 직급은 그 회차에 적힌 값
@@ -56,7 +94,7 @@ function ComGroups({ list, full }: { list: PrelimCommittee[]; full?: boolean }) 
     (a, b) => b.date.localeCompare(a.date) || b.rest.localeCompare(a.rest) || a.order - b.order,
   );
   return sorted.map((g) => {
-    const top = [g.date, g.stage].filter(Boolean).join(" ");
+    const top = [formatStamp(g.date), g.stage].filter(Boolean).join(" ");
     return (
     <tbody key={g.label}>
       {g.people.map(({ c, title }, i) => (
@@ -67,7 +105,7 @@ function ComGroups({ list, full }: { list: PrelimCommittee[]; full?: boolean }) 
               {top && g.rest && <span className="hint">{g.rest}</span>}
             </th>
           )}
-          <td className={full ? "nm" : "nm yes2"}>{c.name}</td>
+          <td className="nm">{c.name}</td>
           <td>{c.org}</td>
           <td>{title}</td>
           <td>
@@ -84,6 +122,8 @@ export default function ExternalTab({ ctx }: { ctx: Ctx }) {
   const { derived, stage, setStage, busy, judge, verdicts, focusNo, exportUrl } = ctx;
   const cur = derived.exx[stage];
   const limitedRows = cur.limited_org_rows;
+  // 계열을 모르는 기관이 하나라도 있으면(api 재시작 전 응답, 기준 정보에서 지운 기관) 나누지 않고 한 표로
+  const byKind = limitedRows.length > 0 && limitedRows.every((r) => ORG_KINDS.includes(r.kind ?? ""));
   const restricted = cur.restricted_committee;
   const com = derived.summary_fixed.committee_list;
   const uploaded = com.length > 0;
@@ -122,45 +162,36 @@ export default function ExternalTab({ ctx }: { ctx: Ctx }) {
             </span>
           </div>
         )}
-        <div className="two" style={{ padding: "20px 24px", alignItems: "start", gridTemplateColumns: "minmax(0,1fr)" }}>
-          <div style={{ maxWidth: 720 }}>
-            <div className="hint" style={{ marginBottom: 8 }}>
+        <div className="two" style={{ padding: "20px 0 0", alignItems: "start", gridTemplateColumns: "minmax(0,1fr)" }}>
+          <div>
+            <div className="hint" style={{ margin: "0 24px 8px" }}>
               <b style={{ color: "var(--ink)" }}>제척대상 기관명</b> {cur.limited_org_count}개
             </div>
-            <div className="tblwrap">
-              <table className="dtable">
-                <thead>
-                  <tr>
-                    <th>제척대상 기관명</th>
-                    <th style={{ width: 90 }}>지원자 수</th>
-                    <th style={{ width: 90 }}>경력 건수</th>
-                    <th style={{ width: 110 }}>2년 이내 건수</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {limitedRows.length ? (
-                    limitedRows.map((r) => (
-                      <tr key={r.org}>
-                        <td className="nm">{r.org}</td>
-                        <td className="mono">{r.people}명</td>
-                        <td className="mono">{r.count}건</td>
-                        <td className="mono">{r.within}건</td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={4} className="no2">
-                        이 전형에 남아 있는 지원자 중 2년 이내 재직 이력이 있는 외부 경력기관이 없습니다.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            {byKind ? (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 24, alignItems: "start" }}>
+                {ORG_KINDS.map((k) => {
+                  const rows = limitedRows.filter((r) => r.kind === k);
+                  return (
+                    <div key={k}>
+                      <div className="hint" style={{ margin: "0 24px 8px" }}>
+                        <b style={{ color: "var(--ink)" }}>{k}</b> {rows.length}개
+                      </div>
+                      {rows.length > 0 && <OrgTable rows={rows} />}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <OrgTable rows={limitedRows} />
+            )}
           </div>
           <div>
-            <div className="hint" style={{ marginBottom: 8 }}>
-              <b style={{ color: "var(--ink)" }}>제척 외부위원명</b> 직전·동일직군(최근) {restricted.length}명
+            <div className="hint" style={{ margin: "0 24px 8px" }}>
+              <b style={{ color: "var(--ink)" }}>제척 외부위원명</b>{" "}
+              <span title="직전공고·동일직군 최근공고에 섭외된 위원은 모두 제척 외부위원입니다. 화면에서는 선택한 섭외 회차의 위원(선택하지 않으면 전원)을 이 위원으로 봅니다.">
+                직전·동일직군(최근)
+              </span>{" "}
+              {restricted.length}명
             </div>
             <div className="tblwrap">
               <table className="dtable">
@@ -193,8 +224,8 @@ export default function ExternalTab({ ctx }: { ctx: Ctx }) {
           <table className="dtable">
             <thead>
               <tr>
-                <th style={{ width: 88 }}>수험번호</th>
-                <th style={{ width: 76 }}>성명</th>
+                <th style={{ width: 116, minWidth: 116 }}>수험번호</th>
+                <th style={{ width: 80, minWidth: 80 }}>성명</th>
                 <th style={{ width: 120 }}>지원자 지도교수</th>
                 <th>일치 항목</th>
               </tr>
@@ -237,7 +268,7 @@ export default function ExternalTab({ ctx }: { ctx: Ctx }) {
           <div className="tblwrap">
             <table className="dtable">
               <ComHead />
-              <ComGroups list={restricted} full />
+              <ComGroups list={restricted} />
             </table>
           </div>
         ) : (
@@ -262,8 +293,8 @@ export default function ExternalTab({ ctx }: { ctx: Ctx }) {
           <table className="dtable">
             <thead>
               <tr>
-                <th style={{ width: 100 }}>{ef.head("no", "수험번호")}</th>
-                <th style={{ width: 84 }}>지원자 성명</th>
+                <th style={{ width: 116, minWidth: 116 }}>{ef.head("no", "수험번호")}</th>
+                <th style={{ width: 80, minWidth: 80 }}>지원자 성명</th>
                 <th>{ef.head("org", "경력기관명")}</th>
                 <th style={{ width: 104 }}>근무 시작일</th>
                 <th style={{ width: 104 }}>근무 종료일</th>

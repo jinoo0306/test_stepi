@@ -34,3 +34,7 @@ export async function uploadExtras<F>(
   }
   return { done: out, fails };
 }
+
+/** 파일 이름이 accept(".xlsx,.csv") 의 확장자 가운데 하나로 끝나는지. 대소문자 무시 */
+export const acceptsName = (accept: string, name: string): boolean =>
+  accept.split(",").some((ext) => name.toLowerCase().endsWith(ext.trim().toLowerCase()));

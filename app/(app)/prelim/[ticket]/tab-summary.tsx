@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { XBtn, shownNo } from "./parts";
+import { ChevronRight } from "lucide-react";
+import { DOT, XBtn, shownNo } from "./parts";
 import type { Ctx, TabKey } from "./result-view";
 import { PrefText } from "./tab-preference";
 
@@ -50,7 +51,7 @@ export default function SummaryTab({ ctx }: { ctx: Ctx }) {
         {n}
       </span>
     ) : (
-      <span className="cell none" aria-label="없음" />
+      <span className="no2">-</span>
     );
 
   return (
@@ -76,7 +77,7 @@ export default function SummaryTab({ ctx }: { ctx: Ctx }) {
           <div className="t">
             완료
             <b>
-              {progress.done} / {progress.total}
+              {progress.done} / {progress.total}건
             </b>
           </div>
         </div>
@@ -89,7 +90,7 @@ export default function SummaryTab({ ctx }: { ctx: Ctx }) {
           </div>
           <div className={num(kpi.essay_total)}>
             {kpi.essay_total}
-            <small>건 · 지원자 {kpi.essay_people}명</small>
+            <small>건 · 지원자{"\u00a0"}{kpi.essay_people}명</small>
           </div>
           <div className="chips">
             {kpi.essay_by_type
@@ -101,7 +102,7 @@ export default function SummaryTab({ ctx }: { ctx: Ctx }) {
               ))}
           </div>
           <button className="cta" type="button" onClick={() => go("essay")}>
-            위배 구절 →
+            위배 구절 <ChevronRight size={14} aria-hidden="true" />
           </button>
         </div>
 
@@ -111,17 +112,19 @@ export default function SummaryTab({ ctx }: { ctx: Ctx }) {
           </div>
           <div className={num(s.attach_confirmed)}>
             {s.attach_confirmed}
-            <small>건 확정 · 후보 {kpi.attach_total}건</small>
+            <small>건 확정 · 후보{"\u00a0"}{kpi.attach_total}건</small>
           </div>
-          <div className="chips">
-            판정 완료{" "}
-            <span className="chip">
-              {kpi.attach_done} / {kpi.attach_total}
-            </span>{" "}
-            보류·미판정 <span className="chip">{kpi.attach_total - kpi.attach_done}</span>
+          {/* 넓은 화면에서도 두 값이 한 줄에 섞이지 않게 줄을 나눔 */}
+          <div className="chips" style={{ flexDirection: "column", alignItems: "flex-start" }}>
+            <div>
+              판정 완료 <span className="chip">{kpi.attach_done} / {kpi.attach_total}건</span>
+            </div>
+            <div>
+              보류·미판정 <span className="chip">{kpi.attach_total - kpi.attach_done}</span>
+            </div>
           </div>
           <button className="cta" type="button" onClick={() => go("attach")}>
-            실적 파일 →
+            실적 파일 <ChevronRight size={14} aria-hidden="true" />
           </button>
         </div>
 
@@ -134,15 +137,17 @@ export default function SummaryTab({ ctx }: { ctx: Ctx }) {
               {prefRows.length}
               <small>명</small>
             </div>
-            <div className="chips">
-              판정 완료{" "}
-              <span className="chip">
-                {prefDone} / {prefRows.length}
-              </span>{" "}
-              보류·미판정 <span className="chip">{prefRows.length - prefDone}</span>
+            {/* 넓은 화면에서도 두 값이 한 줄에 섞이지 않게 줄을 나눔 */}
+            <div className="chips" style={{ flexDirection: "column", alignItems: "flex-start" }}>
+              <div>
+                판정 완료 <span className="chip">{prefDone} / {prefRows.length}명</span>
+              </div>
+              <div>
+                보류·미판정 <span className="chip">{prefRows.length - prefDone}</span>
+              </div>
             </div>
             <button className="cta" type="button" onClick={() => go("pref")}>
-              증빙 파일 →
+              증빙 파일 <ChevronRight size={14} aria-hidden="true" />
             </button>
           </div>
         )}
@@ -164,7 +169,7 @@ export default function SummaryTab({ ctx }: { ctx: Ctx }) {
             </span>
           </div>
           <button className="cta" type="button" onClick={() => go("inx")}>
-            제척 내역 →
+            제척 내역 <ChevronRight size={14} aria-hidden="true" />
           </button>
         </div>
 
@@ -184,13 +189,15 @@ export default function SummaryTab({ ctx }: { ctx: Ctx }) {
             ))}
             {restMissing > 0 && <span>외 {restMissing}행</span>}
           </div>
-          <Link className="cta" href="/prelim/new" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
-            파일 재업로드
-          </Link>
+          {kpi.missing.count > 0 && (
+            <Link className="cta" href="/prelim/new" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
+              파일 재업로드
+            </Link>
+          )}
         </div>
 
         {pen != null && (
-          <button className="kpi pen" type="button" title="블라인드 최종 결과로 이동" onClick={() => go("final")}>
+          <div className="kpi">
             <div className="k-top">
               감점 대상 지원자
             </div>
@@ -198,7 +205,10 @@ export default function SummaryTab({ ctx }: { ctx: Ctx }) {
               {pen}
               <small>명</small>
             </div>
-          </button>
+            <button className="cta" type="button" onClick={() => go("final")}>
+              블라인드 최종 결과 <ChevronRight size={14} aria-hidden="true" />
+            </button>
+          </div>
         )}
       </section>
 
@@ -215,27 +225,11 @@ export default function SummaryTab({ ctx }: { ctx: Ctx }) {
               <thead>
                 <tr>
                   <th>지원자</th>
-                  <th>
-                    자기소개서
-                    <br />
-                    위배
-                  </th>
-                  <th>
-                    첨부 실적
-                    <br />
-                    위배
-                  </th>
+                  <th>자기소개서 위배</th>
+                  <th>첨부 실적 위배</th>
                   {prefRows && <th>가산점</th>}
-                  <th>
-                    제척
-                    <br />
-                    (내부)
-                  </th>
-                  <th>
-                    제척
-                    <br />
-                    (외부)
-                  </th>
+                  <th>제척(내부)</th>
+                  <th>제척(외부)</th>
                   {hasPen && <th>감점</th>}
                   <th />
                 </tr>
@@ -275,10 +269,10 @@ export default function SummaryTab({ ctx }: { ctx: Ctx }) {
                               }
                             }}
                           >
-                            <PrefText value={p.pref.verdict} auto={p.pref.auto} />
+                            <PrefText value={p.pref.verdict} auto={p.pref.auto} points={p.pref.points} />
                           </span>
                         ) : (
-                          <span className="cell none" aria-label="없음" />
+                          <span className="no2">-</span>
                         )}
                       </td>
                     )}
@@ -287,7 +281,9 @@ export default function SummaryTab({ ctx }: { ctx: Ctx }) {
                     {hasPen && (
                       <td>{p.penalty ? <span className="badge red">감점 대상</span> : <span className="no2">-</span>}</td>
                     )}
-                    <td className="go">›</td>
+                    <td className="go">
+                      <ChevronRight size={18} aria-hidden="true" />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -298,20 +294,23 @@ export default function SummaryTab({ ctx }: { ctx: Ctx }) {
         <div className="panel">
           <header>
             <h2>제척 외부기관</h2>
+            {!s.org_bars.length && <span className="hint">해당 없음</span>}
           </header>
-          <div className="bars">
-            {s.org_bars.map(([org, n]) => (
-              <div className="bar-row" key={org}>
-                <div className="l">
-                  <span>{org}</span>
-                  <b>{n}명</b>
+          {s.org_bars.length > 0 && (
+            <div className="bars">
+              {s.org_bars.map(([org, n]) => (
+                <div className="bar-row" key={org}>
+                  <div className="l">
+                    <span>{org}</span>
+                    <b>{n}명</b>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
           <header style={{ borderTop: "1px solid var(--line)" }}>
             <h2>제척 외부위원</h2>
-            <span className="hint">{exCom.length ? `${exCom.length}명 · ${stage}전형 기준` : "등록된 섭외 심사위원 없음"}</span>
+            <span className="hint">{exCom.length ? `${exCom.length}명${DOT}${stage}전형 기준` : "등록된 섭외 심사위원 없음"}</span>
           </header>
           {exCom.length ? (
             <div className="nolist">
@@ -345,9 +344,7 @@ export default function SummaryTab({ ctx }: { ctx: Ctx }) {
                   <span className="nm" style={{ color: "var(--ink)", fontWeight: 600 }}>
                     {r.name}
                   </span>
-                  <span className="nm">
-                    {r.title} · {r.dept}
-                  </span>
+                  <span className="nm">{[r.title, r.dept].filter((v) => v && v !== "-").join(DOT) || "-"}</span>
                   <span className="pj">{r.reasons.join("·")}</span>
                 </div>
               ))}

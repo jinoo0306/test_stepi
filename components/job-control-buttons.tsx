@@ -20,7 +20,7 @@ export default function JobControlButtons({
   const canResume = status === "cancelled" || status === "failed";
 
   const cancel = () => {
-    if (!confirm("진행 중인 분석을 중단합니다.\n처리 중인 지원자 1명의 분석을 마친 후 중단되며, 최대 2분이 소요됩니다. 계속하시겠습니까?")) return;
+    if (!confirm("진행 중인 분석을 중단합니다.\n처리 중인 지원자의 분석을 마친 후 중단되며, 최대 2분이 소요됩니다. 계속하시겠습니까?")) return;
     setErr(null);
     startTransition(async () => {
       try {

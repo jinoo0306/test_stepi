@@ -107,9 +107,9 @@ export default function ApplicantPdfButton({
       onClick={open}
       disabled={busy}
       title="이 지원자 PDF 저장"
-      className="text-[var(--ink-muted)] hover:text-[var(--ink)] transition p-0.5 disabled:opacity-50"
+      className="inline-flex items-center justify-center w-7 h-7 text-[var(--ink-muted)] hover:text-[var(--ink)] transition disabled:opacity-50"
     >
-      {busy ? <Loader2 size={13} className="animate-spin" /> : <FileText size={13} />}
+      {busy ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} strokeWidth={1.6} />}
     </button>
   );
 }

@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import PageHeader from "@/components/page-header";
 import { api, failReason, failText, JOB_MODES, JOB_TRACKS, prelim, type JobMode, type PrelimRefSummary, type PrelimRound, type PrelimUploadKind } from "@/lib/api";
+import { formatStamp } from "@/lib/format-date";
 import { browseZip, rememberZip, startAttachUpload, type ZipHandle } from "../attach-upload";
 import "../prelim.css";
-import { EXTRAS, minus2y, uploadExtras } from "./extras";
+import { acceptsName, EXTRAS, minus2y, uploadExtras } from "./extras";
 import { jobChoices, pickRounds } from "./round-pick";
 
 type Slot = "essay" | "attach" | "origin" | PrelimUploadKind;
@@ -80,6 +81,7 @@ function DropBox({
   file,
   onPick,
   onClick,
+  onClear,
   disabled,
 }: {
   accept: string;
@@ -87,9 +89,11 @@ function DropBox({
   file: File | null;
   onPick: (f: File | null) => Promise<boolean>;
   onClick?: (e: React.MouseEvent<HTMLInputElement>) => void;
+  onClear: () => void;
   disabled?: boolean;
 }) {
   const [over, setOver] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const cls = ["drop", over && "over", file && "filled"]
     .filter(Boolean)
     .join(" ");
@@ -103,6 +107,7 @@ function DropBox({
     >
       <span className="fname">{file ? file.name : EMPTY_TEXT}</span>
       <input
+        ref={inputRef}
         type="file"
         accept={accept}
         disabled={disabled}
@@ -110,16 +115,36 @@ function DropBox({
         onClick={onClick}
         onChange={async (e) => {
           const input = e.currentTarget;
+          const f = input.files?.[0] ?? null;
+          // 끌어다 놓기는 accept 를 거치지 않음
+          if (f && !acceptsName(accept, f.name)) {
+            window.alert(`${accept.replaceAll(",", " 또는 ")} 파일만 업로드할 수 있습니다.`);
+            input.value = "";
+            return;
+          }
           // 거절한 파일은 입력칸에서도 비워 같은 파일을 다시 골라도 반응하게 함
-          if (!(await onPick(input.files?.[0] ?? null))) input.value = "";
+          if (!(await onPick(f))) input.value = "";
         }}
       />
       <span className="btn tertiary">{file ? "변경" : "파일 선택"}</span>
+      {file && !disabled && (
+        <button
+          type="button"
+          className="btn tertiary"
+          style={{ pointerEvents: "auto", zIndex: 1 }}
+          onClick={() => {
+            if (inputRef.current) inputRef.current.value = "";
+            onClear();
+          }}
+        >
+          선택 해제
+        </button>
+      )}
     </div>
   );
 }
 
-export default function UploadForm() {
+export default function UploadForm({ fromPrelim }: { fromPrelim: boolean }) {
   const router = useRouter();
   const [files, setFiles] = useState<Record<Slot, File | null>>({
     essay: null,
@@ -137,14 +162,15 @@ export default function UploadForm() {
   const [attachMaxGb, setAttachMaxGb] = useState<number | null>(null);
   // 지도교수와 대조할 섭외 회차(PRELIM-004). 고른 것이 없으면 값을 안 보내 서버가 전원을 봄
   const [rounds, setRounds] = useState<PrelimRound[]>([]);
+  const [roundsRead, setRoundsRead] = useState<"loading" | "ok" | "failed">("loading");
   const [roundsOn, setRoundsOn] = useState<string[]>([]);
   const [roundPage, setRoundPage] = useState(0);
   const [roundJob, setRoundJob] = useState("");
   const roundPages = Math.ceil(rounds.length / 5);
   // 고른 zip 을 기억해 두면 새로고침 뒤 다시 고르지 않고 이어 올림(PRELIM-002)
   const zipHandle = useRef<{ file: File; handle: ZipHandle } | null>(null);
-  // 같은 파일로 지원자 분석 만들기(PRELIM-003). 시트가 여럿이면 분석 쪽만 시트 이름이 필요함
-  const [withJob, setWithJob] = useState(true);
+  // 같은 파일로 지원자 분석 만들기(PRELIM-003). 시트가 여럿이면 분석 쪽만 시트 이름이 필요함. 검토 현황에서 오면 꺼 둠
+  const [withJob, setWithJob] = useState(!fromPrelim);
   // 한 화면 입구(CHG-002). 검토를 끄면 분석만 만듦
   const [withPrelim, setWithPrelim] = useState(true);
   const [track, setTrack] = useState("");
@@ -155,6 +181,18 @@ export default function UploadForm() {
   const [madeAt, setMadeAt] = useState<{ ticket?: string; jobId?: string; prelimIn?: unknown[]; jobIn?: unknown[]; ups?: Partial<Record<PrelimUploadKind, File>> }>({});
   const [jobError, setJobError] = useState<string | null>(null);
 
+  const loadRounds = useCallback(
+    () =>
+      prelim.reference.rounds().then(
+        (r) => {
+          setRounds(r.items);
+          setRoundsRead("ok");
+        },
+        () => setRoundsRead("failed"),
+      ),
+    [],
+  );
+
   // 내부위원·섭외 심사위원·연구기관은 제척 기준 정보 탭에서 읽는다는 안내용 건수
   useEffect(() => {
     let alive = true;
@@ -162,10 +200,7 @@ export default function UploadForm() {
       .summary()
       .then((r) => alive && setRef(r))
       .catch(() => {});
-    prelim.reference
-      .rounds()
-      .then((r) => alive && setRounds(r.items))
-      .catch(() => {});
+    void loadRounds();
     // 첨부 상한은 서버 설정값(ATTACH_MAX_GB)을 그대로 보여 줌
     prelim.attach
       .status()
@@ -174,9 +209,12 @@ export default function UploadForm() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [loadRounds]);
 
+  // 칸마다 마지막으로 고른 파일. 앞서 고른 파일의 늦은 시트 목록 응답을 거르는 데 씀
+  const [picked] = useState(() => new Map<Slot, File | null>());
   const pick = (slot: Slot, label?: string) => async (f: File | null) => {
+    picked.set(slot, f);
     if (f && label && (await isLockedExcel(f))) {
       setFiles((prev) => ({ ...prev, [slot]: null }));
       window.alert(
@@ -192,18 +230,24 @@ export default function UploadForm() {
     }
     setFiles((prev) => ({ ...prev, [slot]: f }));
     if (slot === "essay" || slot === "origin") {
-      const names = f
-        ? await api.listExcelSheets(f).catch(() => {
-            setError("시트 목록을 읽을 수 없습니다.");
-            return [];
-          })
-        : [];
+      // 못 읽는 파일은 고른 채로 두지 않고 서버 까닭을 바로 알림
+      let fail: unknown = null;
+      const names = f ? await api.listExcelSheets(f).catch((e: unknown) => ((fail = e), [])) : [];
+      // 그사이 다른 파일을 골랐으면 늦게 온 결과는 버림
+      if (picked.get(slot) !== f) return true;
+      if (fail) {
+        window.alert(failReason(fail));
+        setFiles((prev) => ({ ...prev, [slot]: null }));
+        return false;
+      }
       setSheets((prev) => ({ ...prev, [slot]: names }));
       setSheet((prev) => ({ ...prev, [slot]: names.length === 1 ? names[0] : "" }));
     }
     return true;
   };
   const jobOn = withJob && !!files.essay;
+  // 분석명(request_id) 은 80자라, 분석도 만들 때는 검토 저장명도 같은 80자로 맞춤
+  const label = jobOn ? saveName.slice(0, 80) : saveName;
   const roundsKey = [...roundsOn].sort().join("\n");
   const prelimIn = [files.essay, files.origin, files.attach, evalDate, saveName, roundsKey];
   const evalIso = toIsoDate(evalDate);
@@ -237,8 +281,16 @@ export default function UploadForm() {
     if (iso) repick(roundJob, iso);
   };
   const win = evalBad || !base ? null : minus2y(base);
-  // 지원정보를 올렸는데 섭외 회차를 안 고르면 전원과 대조되므로 고르게 함
-  const needRound = withPrelim && !!files.origin && rounds.length > 0 && roundsOn.length === 0;
+  // 지원정보를 올렸는데 섭외 회차를 안 고르면 전원과 대조되므로 고르게 함. 회차가 있는지 모를 때(읽는 중·실패)도 막음
+  const needRound = withPrelim && !!files.origin && (roundsRead !== "ok" || (rounds.length > 0 && roundsOn.length === 0));
+  // 회차 때문에 잠겼으면 앞 실행의 오류보다 먼저 보임
+  const roundMsg = !needRound
+    ? ""
+    : roundsRead === "failed"
+      ? "섭외 회차를 불러오지 못하였습니다."
+      : roundsRead === "loading"
+        ? "섭외 회차를 불러오는 중입니다."
+        : "섭외 회차를 하나 이상 선택해 주십시오.";
   const ready = ((withPrelim && !!(files.essay || files.attach || files.origin)) || jobOn) && !(withPrelim && evalBad) && !needRound;
 
   // 올리는 중 새로고침·창 닫기는 묻고 떠남(서버에 생겨도 화면이 번호를 잃음)
@@ -265,7 +317,7 @@ export default function UploadForm() {
       // zip 은 검토를 만든 뒤 따로 올림. 첨부만 올려도 검토를 만들 수 있게 알림
       if (files.attach) form.append("has_attach", "true");
       if (evalIso) form.append("eval_date", evalIso);
-      if (saveName.trim()) form.append("label", saveName.trim());
+      if (label.trim()) form.append("label", label.trim());
       if (jobId) form.append("job_id", jobId);
       if (roundsOn.length) form.append("rounds", `[${roundsOn.join(",")}]`);
       const res = await prelim.run(form);
@@ -282,7 +334,7 @@ export default function UploadForm() {
         ? (made.jobId ??
           api
             .uploadExcel(files.essay!, {
-              request_id: saveName.trim() || undefined,
+              request_id: label.trim() || undefined,
               mode,
               job_track: track || undefined,
               info_file: files.origin ?? undefined,
@@ -302,7 +354,9 @@ export default function UploadForm() {
     const upMsg = ups.fails.map((f) => `${f.label} 파일을 올리지 못하였습니다. ${failReason(f.reason)}`).join(" ");
     if (p.status === "rejected") setError(failText(p.reason, "사전스크리닝 실행에 실패하였습니다."));
     else if (upMsg) setError(upMsg);
-    if (j.status === "rejected") setJobError(failText(j.reason, "업로드에 실패하였습니다."));
+    // 둘 다 같은 까닭(연결 끊김 등)이면 앞 안내 하나만 보임
+    if (j.status === "rejected" && !(p.status === "rejected" && failReason(p.reason) === failReason(j.reason)))
+      setJobError(failText(j.reason, "업로드에 실패하였습니다."));
     if (p.status === "fulfilled" && j.status === "fulfilled" && !upMsg) {
       if (ticket) router.push(`/prelim/${encodeURIComponent(ticket)}${jobId ? `?job=${encodeURIComponent(jobId)}` : ""}`);
       else if (jobId) router.push(`/jobs/${encodeURIComponent(jobId)}`);
@@ -313,10 +367,16 @@ export default function UploadForm() {
   }
 
   return (
-    <div className="px-8 lg:px-12 py-9 max-w-[1400px] mx-auto fade-up">
+    <div className="px-6 lg:px-10 py-9 max-w-[1480px] mx-auto fade-up">
       <PageHeader
         title="신규 분석 생성"
-        description="파일을 한 번 올려 사전스크리닝 검토와 지원자 분석을 함께 만듭니다."
+        description={
+          !withPrelim
+            ? "자기소개서로 지원자 분석을 만듭니다."
+            : jobOn
+              ? "파일을 한 번 올려 사전스크리닝 검토와 지원자 분석을 함께 만듭니다."
+              : "파일을 올려 사전스크리닝 검토를 만듭니다. 자기소개서를 올리고 지원자 분석 만들기를 고르면 지원자 분석도 함께 만듭니다."
+        }
         wideDescription
       />
       <div className="prelim mt-8">
@@ -343,6 +403,7 @@ export default function UploadForm() {
                   label="자기소개서 xlsx 파일 선택"
                   file={files.essay}
                   onPick={pick("essay", "자기소개서")}
+                  onClear={() => void pick("essay")(null)}
                 />
               </div>
 
@@ -360,6 +421,7 @@ export default function UploadForm() {
                   label="지원정보 파일 선택"
                   file={files.origin}
                   onPick={pick("origin", "지원정보")}
+                  onClear={() => void pick("origin")(null)}
                 />
               </div>
 
@@ -377,6 +439,7 @@ export default function UploadForm() {
                   label="첨부 실적 zip 파일 선택"
                   file={withPrelim ? files.attach : null}
                   onPick={pick("attach")}
+                  onClear={() => void pick("attach")(null)}
                   disabled={!withPrelim}
                   onClick={(e) =>
                     browseZip(e, (file, handle) => {
@@ -391,11 +454,11 @@ export default function UploadForm() {
                 <div className="file-row" key={kind}>
                   <div>
                     <div className="name">
-                      {title} <span className="tag opt">선택</span>
+                      {title}
                     </div>
                     <div className="hint lim">
                       {label} .xlsx 또는 .csv 파일{" "}
-                      {kind === "inx" && withPrelim && win && <b>연구 종료일 기준 {win} (평가기준일 2년 전)</b>}
+                      {kind === "inx" && withPrelim && win && <b>연구 종료일 기준 <span className="whitespace-nowrap">{formatStamp(win)} (평가기준일 2년 전)</span></b>}
                     </div>
                   </div>
                   <DropBox
@@ -403,6 +466,7 @@ export default function UploadForm() {
                     label={`${label} 파일 선택`}
                     file={withPrelim ? files[kind] : null}
                     onPick={pick(kind, label)}
+                    onClear={() => void pick(kind)(null)}
                     disabled={!withPrelim}
                   />
                 </div>
@@ -411,7 +475,10 @@ export default function UploadForm() {
               <div className="file-row">
                 <div>
                   <div className="name">
-                    제척 기준 정보 <span className="tag opt">자동</span>
+                    제척 기준 정보{" "}
+                    <span className="tag opt" title="파일을 올리지 않아도 제척 기준 정보 화면에 등록된 자료를 불러옵니다.">
+                      자동
+                    </span>
                   </div>
                 </div>
                 <div className="refbox">
@@ -419,9 +486,8 @@ export default function UploadForm() {
                     제척 기준 정보에서 불러옵니다
                     {ref && (
                       <>
-                        {" "}
-                        · 내부위원 <b>{ref.staff.count}명</b> · 섭외 심사위원 <b>{ref.reviewers.count}명</b> · 연구기관{" "}
-                        <b>{ref.orgs.count}곳</b>
+                        {/* 줄은 가운뎃점 앞에서만 바뀌게 이름과 수를 묶음 */}
+                        {" "}·&nbsp;내부위원&nbsp;<b>{ref.staff.count}명</b> ·&nbsp;섭외&nbsp;심사위원&nbsp;명단&nbsp;<b>{ref.reviewers.count}줄</b> ·&nbsp;연구기관&nbsp;<b>{ref.orgs.count}곳</b>
                       </>
                     )}
                   </span>
@@ -498,7 +564,9 @@ export default function UploadForm() {
                     id="prelim-savename"
                     type="text"
                     placeholder="예: 2026년 1차"
-                    value={saveName}
+                    // 서버 한도: 검토 이름 120자, 분석명(request_id) 80자
+                    maxLength={jobOn ? 80 : 120}
+                    value={label}
                     onChange={(e) => setSaveName(e.target.value)}
                   />
                   <span className="hint">검토 결과를 구분하는 이름입니다.</span>
@@ -534,7 +602,7 @@ export default function UploadForm() {
                     <option value="">이번 공고 직군·고용형태 선택</option>
                     {jobChoices(rounds).map((p) => (
                       <option key={JSON.stringify(p)} value={JSON.stringify(p)}>
-                        {p.filter(Boolean).join(" · ")}
+                        {p[0] + (p[1] ? `(${p[1]})` : "")}
                       </option>
                     ))}
                   </select>
@@ -552,7 +620,10 @@ export default function UploadForm() {
                               setRoundJob("");
                             }}
                           />
-                          {[r.held_on, r.recruitment, r.job_group, r.employment, `외부위원 ${r.count}명`]
+                          {[
+                            [r.held_on && formatStamp(r.held_on), r.recruitment, r.job_group].filter(Boolean).join(" · ") + (r.employment ? `(${r.employment})` : ""),
+                            `외부위원 ${r.count}명`,
+                          ]
                             .filter(Boolean)
                             .join(" · ")}
                         </label>
@@ -579,7 +650,7 @@ export default function UploadForm() {
 
             <section className="stack">
               <h2>
-                3. 지원자 분석 <span className="tag opt">선택</span>
+                3. 지원자 분석
               </h2>
               <label style={TOGGLE_STYLE}>
                 <input
@@ -664,20 +735,32 @@ export default function UploadForm() {
                     : made.jobId && !made.ticket && withPrelim
                       ? "사전스크리닝 검토 다시 시도"
                       : withPrelim ? "검토 실행" : "분석 시작"}{" "}
-                <span aria-hidden="true">→</span>
+                <ArrowRight size={18} aria-hidden="true" />
               </button>
-              <span role={failMsg ? "alert" : undefined} style={failMsg ? { color: "var(--red-text)" } : undefined}>
-                {failMsg ||
+              <span role={failMsg && !roundMsg ? "alert" : undefined} style={failMsg && !roundMsg ? { color: "var(--red-text)" } : undefined}>
+                {roundMsg ||
+                  failMsg ||
                   (!withPrelim && !withJob
                     ? "사전스크리닝 검토나 지원자 분석 중 하나 이상을 선택해 주십시오."
-                    : needRound
-                      ? "섭외 회차를 하나 이상 선택해 주십시오."
-                      : ready
+                    : ready
                       ? "검토할 파일이 준비되었습니다."
                       : withPrelim
                         ? "자기소개서·지원정보·첨부 실적 중 하나 이상을 업로드하면 검토를 실행할 수 있습니다."
                         : "자기소개서를 업로드하면 분석을 시작할 수 있습니다.")}
               </span>
+              {/* 새로고침하면 고른 파일이 지워져 제자리에서 다시 부름 */}
+              {needRound && roundsRead === "failed" && (
+                <button
+                  type="button"
+                  className="btn link shrink-0 whitespace-nowrap"
+                  onClick={() => {
+                    setRoundsRead("loading");
+                    void loadRounds();
+                  }}
+                >
+                  다시 시도
+                </button>
+              )}
             </div>
             {(made.ticket || made.jobId) && (
               <div className="refbox">

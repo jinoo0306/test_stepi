@@ -1,5 +1,6 @@
 import type { DeptFitItem } from "@/lib/api";
 import { cleanReason } from "@/lib/clean-reason";
+import { formatStamp } from "@/lib/format-date";
 
 /** 직군 적합도 순위 목록: 화면(dept-fit-v2-section)과 인쇄 화면이 같이 씀 */
 export default function DeptFitList({
@@ -22,7 +23,7 @@ export default function DeptFitList({
           {computedAt && (
             <>
               <span className="mx-1">·</span>
-              {new Date(computedAt).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" })}
+              {formatStamp(computedAt)}
             </>
           )}
         </p>

@@ -20,7 +20,8 @@ function LoginInner() {
   const why = params.get("reason");
   const out = why === "idle" ? "2시간 동안 사용하지 않아 로그아웃 되었습니다.\n다시 로그인해 주세요."
     : why === "max" ? "로그인한 지 8시간이 지나 로그아웃 되었습니다.\n다시 로그인해 주세요."
-    : why === "disabled" ? "사용 중지된 계정입니다.\n관리자에게 문의해 주십시오." : undefined;
+    : why === "disabled" ? "사용 중지된 계정입니다.\n관리자에게 문의해 주십시오."
+    : why === "session" ? "로그인이 필요합니다.\n다시 로그인해 주십시오." : undefined;
   const [pw, setPw] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);

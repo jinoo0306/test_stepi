@@ -6,8 +6,8 @@ import type { ReactNode } from "react";
 import { ChevronLeft } from "lucide-react";
 import { Bar, Skeleton } from "@/components/page-skeleton";
 
-const STATS = ["직무적합 평균", "AI 사용 의심도", "상위 부서", "학술지 게재"];
-const TABS = ["자기소개서 분석", "학술지 게재", "인재상 유형"];
+const STATS = ["직무적합 평균", "AI 사용 의심도", "직군 적합도", "학술지 게재"];
+const TABS = ["자기소개서 분석", "학술지 게재", "인재상 유형", "리뷰 모아 보기"];
 
 // 지원자 상세와 같은 배치. 맨 위(돌아가기·지표 이름·탭)만 글자로 두고 지원자 번호·값·카드는 제목까지 막대로
 // loading 은 params 를 받지 못해 주소에서 분석 번호를 읽음
@@ -22,7 +22,7 @@ export default function Loading() {
         >
           <ChevronLeft size={15} /> 분석 보고로 돌아가기
         </Link>
-        <Bar className="h-9 w-28" />
+        <Bar className="h-11 w-28" />
       </div>
 
       <Skeleton label="지원자 정보를 불러오는 중입니다">
@@ -30,7 +30,8 @@ export default function Loading() {
           <div className="flex flex-wrap items-center justify-between gap-x-10 gap-y-5">
             <div className="min-w-0">
               <Bar className="h-4 w-40 mb-3" />
-              <Bar className="h-10 w-64" />
+              <Bar className="h-[42px] w-64" />
+              <Bar className="mt-2.5 h-5 w-48" />
             </div>
             <div className="flex items-stretch">
               {STATS.map((label) => (
@@ -49,7 +50,7 @@ export default function Loading() {
             {TABS.map((t, i) => (
               <span
                 key={t}
-                className={`px-5 py-3 text-[14px] border-b-2 -mb-[1px] ${i === 0 ? "border-[var(--secondary)] text-[var(--ink)] font-medium" : "border-transparent text-[var(--ink-muted)]"}`}
+                className={`px-5 py-3 text-[14px] border-b-[3px] -mb-[1px] ${i === 0 ? "border-[var(--p-700)] text-[var(--ink)] font-semibold" : "border-transparent text-[var(--ink-muted)]"}`}
               >
                 {t}
               </span>

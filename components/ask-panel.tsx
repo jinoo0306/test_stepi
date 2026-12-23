@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, BotMessageSquare, Crosshair, Send, X } from "lucide-react";
 import { api, ApiError, failText, type AskCitation } from "@/lib/api";
+import { showSource } from "@/lib/show-source";
 
 // 결과 조회 간격(ms). 답 제한 시간은 서버(ASK_TIMEOUT_SECONDS)가 정함
 const POLL_MS = 2000;
@@ -21,39 +22,6 @@ const SECTION_NAMES: Record<string, string> = {
 };
 const sectionName = (s: string) =>
   s.startsWith("job_fit:") ? `직무 적합도 ${s.slice(8)}` : (SECTION_NAMES[s] ?? s);
-const norm = (s: string | null) => (s ?? "").replace(/\s+/g, "");
-// 근거 칸 강조를 지우기까지(ms, 12/7 김준영 "5초쯤")
-const HIT_MS = 5000;
-let hitTimer: ReturnType<typeof setTimeout> | undefined;
-
-/** 근거가 있는 상세 화면 칸(data-ask)으로 탭을 옮기고 스크롤해 강조함. 같은 칸이 여럿이면 인용 문장이 든 칸.
- *  칸이 화면에 없으면(표시 설정으로 숨긴 면접 질문 등) missing 을 부름 */
-function showSource(c: AskCitation, missing: () => void) {
-  // 기본 정보(머리 카드)는 탭 밖이라 탭을 옮기지 않음
-  if (c.section !== "profile")
-    window.dispatchEvent(new CustomEvent("detail-tab", { detail: c.section === "talent" ? "talent" : "essay" }));
-  const quote = norm(c.text);
-  let tries = 0;
-  const go = () => {
-    // 앞 근거 강조는 새 칸을 찾지 못해도 지움
-    document.querySelectorAll(".ask-hit").forEach((e) => e.classList.remove("ask-hit"));
-    clearTimeout(hitTimer);
-    const els = [...document.querySelectorAll<HTMLElement>(`[data-ask="${CSS.escape(c.section)}"]`)];
-    const el = els.find((e) => norm(e.textContent).includes(quote)) ?? els[0];
-    // 탭을 옮긴 화면이 그려질 때까지 기다림(숨은 탭 안 칸은 offsetParent 가 없음)
-    if (!el?.offsetParent) {
-      if (++tries < 20) setTimeout(go, 50);
-      else missing();
-      return;
-    }
-    el.classList.add("ask-hit");
-    hitTimer = setTimeout(() => el.classList.remove("ask-hit"), HIT_MS);
-    // 카드가 화면 아래쪽을 차지하므로 강조 칸을 위쪽(140px)에 둠
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - 140, behavior: calm ? "auto" : "smooth" });
-  };
-  setTimeout(go, 0);
-}
 
 type Turn = { question: string; answer?: string; citations?: AskCitation[]; error?: string };
 
@@ -225,7 +193,7 @@ export default function AskPanel({ jobId, applicantId }: { jobId: string; applic
                                   onClick={() => {
                                     setMissing(null);
                                     setShown(shown === key ? null : key);
-                                    if (shown !== key && c.in_result) showSource(c, () => setMissing(key));
+                                    if (shown !== key && c.in_result) showSource(c.section, c.text, () => setMissing(key));
                                   }}
                                   className={`inline-flex items-center gap-[5px] px-[10px] py-[5px] rounded-full border text-[12.5px] ${
                                     c.in_result
@@ -303,7 +271,7 @@ export default function AskPanel({ jobId, applicantId }: { jobId: string; applic
         <p className="mt-2 flex justify-between gap-3 text-[12.5px] text-[var(--ink-muted)]">
           대화는 화면을 떠나면 저장되지 않습니다.
           <span className={`tabular-nums ${text.length >= MAX_CHARS ? "text-[var(--bad)] font-bold" : ""}`}>
-            {text.length}/{MAX_CHARS}
+            {text.length} / {MAX_CHARS}자
           </span>
         </p>
       </form>

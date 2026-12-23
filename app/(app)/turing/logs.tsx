@@ -4,6 +4,8 @@ import { Fragment, useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { ApiError, api, failReason, type InferenceLog, type TuringMetricsResponse } from "@/lib/api";
 import { Bar, Skeleton } from "@/components/page-skeleton";
+import { formatStamp } from "@/lib/format-date";
+import { nameOf } from "../jobs/job-list";
 
 // 단계 이름은 INFLOG-001 계약의 단계 이름을 화면 말로 옮김
 const STAGE: Record<string, string> = {
@@ -20,7 +22,7 @@ export type LogPick = { job: string; applicant: string };
 const tokens = (n: number | null) => (n == null ? "-" : n.toLocaleString());
 
 // 지원자 한 명씩 부름. 분석 전체 기록은 입력 전문이 수천 건이라 한 번에 받지 않음
-export default function LogTab({ data, pick }: { data: TuringMetricsResponse | null; pick: LogPick | null }) {
+export default function LogTab({ data, state, pick }: { data: TuringMetricsResponse | null; state: string | null; pick: LogPick | null }) {
   const jobs = [...(data?.jobs ?? [])].reverse();
   // 처음 고른 분석을 붙잡아 둠(60초 새로고침으로 최근 분석이 바뀌어도 그대로)
   const [job, setJob] = useState<string | null>(pick?.job ?? jobs[0]?.job_id ?? null);
@@ -66,6 +68,7 @@ export default function LogTab({ data, pick }: { data: TuringMetricsResponse | n
     setOpen(null);
   }
 
+  if (state) return <div className="py-16 text-center text-[15px] text-[var(--ink-muted)]">{state}</div>;
   if (!data) {
     return (
       <Skeleton label="로그를 불러오는 중입니다" className="mt-8 space-y-3">
@@ -95,7 +98,7 @@ export default function LogTab({ data, pick }: { data: TuringMetricsResponse | n
               onClick={() => setOnlyFailed(c.off)}
               className={`px-3.5 h-9 text-[14px] border-l border-[var(--line)] first:border-l-0 transition ${onlyFailed === c.off ? "bg-[var(--ink)] text-white font-semibold" : "bg-[var(--paper)] text-[var(--ink-2)] hover:bg-[var(--bg-2)]"}`}
             >
-              {c.label} <span className="tabular-nums">{c.n ?? "-"}</span>
+              {c.label}{c.n != null && <> <span className="tabular-nums">{c.n}</span></>}
             </button>
           ))}
         </div>
@@ -103,7 +106,7 @@ export default function LogTab({ data, pick }: { data: TuringMetricsResponse | n
           <select data-log-job aria-label="분석" value={jobId} onChange={(e) => pickJob(e.target.value)} className={select}>
             {!jobs.some((j) => j.job_id === jobId) && <option value={jobId}>{jobId}</option>}
             {jobs.map((j) => (
-              <option key={j.job_id} value={j.job_id}>{j.request_id || j.job_id} · {j.created_at.slice(5, 10).replace("-", ".")}</option>
+              <option key={j.job_id} value={j.job_id}>{nameOf(j)} · {formatStamp(j.request_id ? j.created_at.slice(0, 10) : j.created_at)}</option>
             ))}
           </select>
           <select data-log-applicant aria-label="지원자" value={who ?? ""} onChange={(e) => pickApplicant(e.target.value)} className={`${select} w-[160px]`} disabled={!ids}>
@@ -114,7 +117,7 @@ export default function LogTab({ data, pick }: { data: TuringMetricsResponse | n
       </div>
 
       <div className="bg-[var(--paper)] border border-[var(--line-strong)] rounded-xl overflow-hidden">
-        <div className={`${COLS} px-4 py-3 bg-[var(--bg-2)] border-b border-[var(--line-strong)] text-[13px] font-semibold text-[var(--ink-muted)]`}>
+        <div className={`${COLS} px-4 py-3 bg-[var(--bg-2)] border-b border-[var(--line-strong)] text-[13.5px] font-semibold text-[var(--ink-muted)]`}>
           <div />
           <div>시각</div>
           <div>단계</div>

@@ -14,6 +14,8 @@ import {
   type PrelimRefKind,
   type PrelimRefRow,
 } from "@/lib/api";
+import { formatStamp } from "@/lib/format-date";
+import { withTopic } from "@/lib/josa";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 import "../prelim.css";
 
@@ -254,7 +256,7 @@ export default function ReferenceView() {
     if (!drawer || saving) return;
     const missing = FORMS[drawer.kind].flatMap((s) => s.fields).find((f) => f.required && !drawer.values[f.key]?.trim());
     if (missing) {
-      setDrawerError(`${missing.label}은(는) 필수 입력 항목입니다.`);
+      setDrawerError(`${withTopic(missing.label.replace(/\s*\(.*\)$/, ""))} 필수 입력 항목입니다.`);
       return;
     }
     const dateKeys = new Set(FORMS[drawer.kind].flatMap((s) => s.fields).filter((f) => f.type === "date").map((f) => f.key));
@@ -342,7 +344,7 @@ export default function ReferenceView() {
   const activeChips = chips.filter((c) => chipBar.options.includes(c));
 
   return (
-    <div className="px-8 lg:px-12 py-9 max-w-[1400px] mx-auto fade-up">
+    <div className="px-6 lg:px-10 py-9 max-w-[1480px] mx-auto fade-up">
       <PageHeader
         eyebrow="사전스크리닝 검토"
         icon={Database}
@@ -690,7 +692,9 @@ function RefRow({
             저장됨
           </span>
         ) : (
-          "수정 ›"
+          <>
+            수정 <ChevronRight size={14} aria-hidden="true" style={{ display: "inline", verticalAlign: "-2px" }} />
+          </>
         )}
       </span>
     </button>
@@ -728,7 +732,7 @@ function degreeLine(r: PrelimRefRow) {
     const body = [r[`${p}_school`], r[`${p}_major`]].map(str).filter(Boolean).join(" ");
     if (!body) return [];
     const adv = str(r[`${p}_advisor`]);
-    return [`${lv} ${body}${adv ? `(지도교수 ${adv})` : ""}`];
+    return [`${lv} ${body}${adv ? `(지도교수\u00a0${adv.replaceAll(" ", "\u00a0")})` : ""}`];
   }).join(" · ");
 }
 
@@ -1025,7 +1029,7 @@ function ReviewerGroups({
                 <div key={`${st}|${date}`} className="ref-stage">
                   <div className="ref-stage-head">
                     <b>{st}</b>
-                    {date ? <span className="date">{date}</span> : null}
+                    {date ? <span className="date">{formatStamp(date)}</span> : null}
                     <span className="cnt">
                       {cols.map((c) => `${c.o || "내부/외부 없음"} ${c.people.length}명`).join(" · ")}
                     </span>

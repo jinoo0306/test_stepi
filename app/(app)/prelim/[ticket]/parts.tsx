@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronsDown, ChevronsUp, ChevronUp, TableProperties } from "lucide-react";
-import type { PrelimUploadKind } from "@/lib/api";
+import { ArrowDown, ChevronDown, ChevronsDown, ChevronsUp, ChevronUp, TableProperties } from "lucide-react";
+import { checkLogin, failText, type PrelimUploadKind } from "@/lib/api";
 
 /** 하단 상세표 접기. 처음엔 접힘, 요약에서 특정 지원자로 이동해 왔으면 펼침 */
 export function Fold({ title, hint, tools, open = false, children }: { title: string; hint?: ReactNode; tools?: ReactNode; open?: boolean; children: ReactNode }) {
@@ -24,6 +24,8 @@ export function Fold({ title, hint, tools, open = false, children }: { title: st
 }
 
 export const BLABEL: Record<string, string> = { confirm: "위배 확정", dismiss: "문제 없음", hold: "보류" };
+/** 값을 잇는 가운뎃점. 줄은 기호 앞에서만 바뀌어 기호가 줄 끝에 남지 않음(양쪽을 다 묶으면 긴 목록이 꺾이지 못해 넘침) */
+export const DOT = " ·\u00a0";
 export const STAGES = ["서류", "필기", "면접"] as const;
 export const OUT_STAGES = ["서류", "필기"] as const;
 
@@ -33,7 +35,7 @@ export function shownNo(no: string): string {
 }
 
 export function Dash({ v, mono }: { v: string | null | undefined; mono?: boolean }) {
-  return v ? <span className={mono ? "mono" : undefined}>{v}</span> : <span className="no2">-</span>;
+  return v ? <span className={mono ? "mono" : undefined}>{v}</span> : <span className="no2 dash">-</span>;
 }
 
 /** to: 근무 종료일. 비어 있으면 서버가 2년 판정을 못 하고 미해당으로 둔 것이라 화면에서만 확인 필요로 보임(엑셀은 그대로) */
@@ -54,7 +56,8 @@ function XIcon({ cap }: { cap: boolean }) {
   );
 }
 
-/** 표별 엑셀 버튼. 서버가 attachment 로 내려주므로 링크로 엶 */
+/** 표별 엑셀 버튼. 서버가 attachment 로 내려주므로 링크로 엶.
+ * 세션이 서버에서 끝났으면 링크가 엑셀 대신 로그인 화면을 받으므로 먼저 확인함(토큰 받기 길과 같음) */
 export function XBtn({ href, cap, title }: { href: string; cap?: string; title: string }) {
   return (
     <button
@@ -62,7 +65,13 @@ export function XBtn({ href, cap, title }: { href: string; cap?: string; title: 
       type="button"
       title={title}
       aria-label={title}
-      onClick={() => {
+      onClick={async () => {
+        try {
+          await checkLogin(await fetch("/api/api-token", { method: "POST", cache: "no-store" }));
+        } catch (e) {
+          if (!(e instanceof Error && e.message === "로그인이 필요합니다.")) alert(failText(e, "엑셀 다운로드에 실패하였습니다."));
+          return;
+        }
         const a = document.createElement("a");
         a.href = href;
         a.download = "";
@@ -72,7 +81,7 @@ export function XBtn({ href, cap, title }: { href: string; cap?: string; title: 
       }}
     >
       <XIcon cap={!!cap} />
-      <span>{cap || "전체"}</span>
+      <span>{cap || "전체"} 엑셀</span>
     </button>
   );
 }
@@ -109,11 +118,31 @@ export function UpBtn({
   );
 }
 
+/** 위에 붙는 탭 줄이 가리는 높이. 스크롤로 옮길 때 빼야 가리는 줄이 없음 */
+export const tabsH = () => (document.querySelector(".prelim .tabs") as HTMLElement | null)?.offsetHeight ?? 0;
+
 /** 지금 탭의 '지원자별 상세 내역' 구역(접는 구역이거나 일반 구역) */
 const detailPanel = () =>
   [...document.querySelectorAll<HTMLElement>(".prelim .panel")].find(
     (el) => el.querySelector(":scope > summary > h2, :scope > header > h2")?.textContent === "지원자별 상세 내역",
   );
+
+/** 표의 미판정. 누르면 지원자별 상세 내역을 펼치고 그 지원자 카드(data-no)로 바로 내려감 */
+export function Undecided({ no }: { no: string }) {
+  const open = () => {
+    const el = detailPanel();
+    if (!el) return;
+    if (el instanceof HTMLDetailsElement) el.open = true;
+    const card = el.querySelector(`[data-no="${CSS.escape(no)}"]`) ?? el;
+    scrollTo({ top: card.getBoundingClientRect().top + scrollY - tabsH() - 8 });
+  };
+  return (
+    <button type="button" className="undec" onClick={open}>
+      미판정
+      <ArrowDown size={14} aria-hidden="true" />
+    </button>
+  );
+}
 
 /** 긴 화면 오른쪽 아래 이동 버튼(12/2 회의, 상세 내역 이동은 12/7). 한 단계는 한 화면(Page Down 처럼 보이는 높이의 90%) */
 export function ScrollJump() {
@@ -140,8 +169,6 @@ export function ScrollJump() {
   // 맨 위·맨 아래·상세 내역은 바로 옮김(12/7 기관 요청: 부드러운 스크롤이 느림), 한 화면씩은 부드럽게
   const go = (top: number, now?: boolean) =>
     scrollTo({ top, behavior: now || matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  // 위에 붙는 탭 줄이 가리는 높이는 빼야 건너뛰는 줄이 없음
-  const tabsH = () => (document.querySelector(".prelim .tabs") as HTMLElement | null)?.offsetHeight ?? 0;
   const page = () => (innerHeight - tabsH()) * 0.9;
   const toDetail = () => {
     const el = detailPanel();

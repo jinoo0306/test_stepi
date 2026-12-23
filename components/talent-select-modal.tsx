@@ -174,7 +174,7 @@ export default function TalentSelectModal({
               <span className="mark" />
               <h2 className="text-[17px] font-bold text-[var(--ink)]">인재상 선택</h2>
               <span className="text-[13px] font-medium tabular-nums text-[var(--secondary-2)]">
-                {draft.length} / {MAX_TALENT_SETS} 세트
+                {draft.length} / {MAX_TALENT_SETS}세트
               </span>
             </div>
             <p className="mt-1.5 text-[12.5px] leading-[1.6] text-[var(--ink-muted)]">
@@ -202,7 +202,7 @@ export default function TalentSelectModal({
                 aria-pressed={on}
                 className={`max-w-[190px] border px-3.5 py-1.5 text-[13.5px] transition ${
                   on
-                    ? "border-[var(--secondary)] bg-[var(--s-50)] font-semibold text-[var(--ink)]"
+                    ? "border-[var(--ink)] bg-[var(--ink)] font-semibold text-white"
                     : "border-[var(--line)] text-[var(--ink-muted)] hover:border-[var(--line-strong)] hover:text-[var(--ink)]"
                 }`}
               >
@@ -212,7 +212,7 @@ export default function TalentSelectModal({
                       다른 세트를 편집하는 동안에도 남은 일이 눈에 띄어야 함 */}
                   <span
                     className={`ml-1.5 tabular-nums ${
-                      s.nos.length < MIN_TALENT_SELECTION
+                      on ? "" : s.nos.length < MIN_TALENT_SELECTION
                         ? "font-semibold text-[var(--bad)]"
                         : "text-[var(--ink-soft)]"
                     }`}
@@ -250,7 +250,7 @@ export default function TalentSelectModal({
                   className="min-w-0 flex-1 border border-[var(--line)] px-3 py-2 text-[14.5px] font-semibold text-[var(--ink)] outline-none focus:border-[var(--secondary)] transition"
                 />
                 <span className="shrink-0 text-[13px] tabular-nums text-[var(--secondary-2)]">
-                  {active.nos.length} / {MAX_TALENT_SELECTION}
+                  {active.nos.length} / {MAX_TALENT_SELECTION}개
                 </span>
                 <button
                   onClick={() => removeSet(active.id)}
@@ -302,13 +302,13 @@ export default function TalentSelectModal({
                       aria-pressed={on}
                       className={`flex items-center gap-2 border px-3 py-2.5 text-left text-[13.5px] transition ${
                         on
-                          ? "border-[var(--secondary)] bg-[var(--s-50)] font-semibold text-[var(--ink)]"
+                          ? "border-[var(--ink)] bg-[var(--ink)] font-semibold text-white"
                           : blocked
                             ? "border-[var(--line)] text-[var(--ink-muted)] opacity-40 cursor-not-allowed"
                             : "border-[var(--line)] text-[var(--ink-muted)] hover:border-[var(--line-strong)] hover:text-[var(--ink)]"
                       }`}
                     >
-                      <span className="w-5 shrink-0 text-right text-[11.5px] tabular-nums text-[var(--ink-soft)]">
+                      <span className={`w-5 shrink-0 text-right text-[11.5px] tabular-nums ${on ? "" : "text-[var(--ink-soft)]"}`}>
                         {t.no}
                       </span>
                       <span className="truncate">{t.axis}</span>
@@ -341,7 +341,7 @@ export default function TalentSelectModal({
                 {saveError}
               </span>
             )}
-            <button onClick={onClose} disabled={saving} className="btn-ghost">
+            <button onClick={onClose} disabled={saving} className="btn-ghost py-[calc(0.72rem-1px)]! px-[calc(1.35rem-1px)]! text-[0.95rem]!">
               취소
             </button>
             <button

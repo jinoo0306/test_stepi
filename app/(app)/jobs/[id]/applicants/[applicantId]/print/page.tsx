@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import { api, asError, isNotFound, type PaperDetail } from "@/lib/api";
+import { api, asError, deptSkipLabel, isNotFound, type PaperDetail } from "@/lib/api";
 import RadarCard from "@/components/radar-card";
 import PapersPrintList from "@/components/papers-print-list";
 import TimelineSection from "@/components/timeline-section";
@@ -12,6 +12,7 @@ import PrintButton from "@/components/print-button";
 import TalentTypesSection from "@/components/talent-types-section";
 import { aiUsageHeadline } from "@/lib/ai-usage";
 import { cleanReason } from "@/lib/clean-reason";
+import { formatDateTime } from "@/lib/format-date";
 import { PRINT_LIMIT, fitList, fitText } from "@/lib/print-frame";
 
 export const dynamic = "force-dynamic";
@@ -127,7 +128,7 @@ export default async function ApplicantPrintPage({
     : !deptFit
       ? { value: "불러오지 못하였습니다", muted: true }
       : deptFit.skipped
-        ? { value: "미산출", sub: "행정직 미산출", muted: true }
+        ? { value: "미산출", sub: deptSkipLabel(deptFit), muted: true }
         : { value: "미산출", sub: "채점 결과가 없습니다", muted: true };
 
   const timelineTotal =
@@ -151,14 +152,7 @@ export default async function ApplicantPrintPage({
     .filter(Boolean)
     .join(" ");
 
-  const printedAt = new Date().toLocaleString("ko-KR", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const printedAt = formatDateTime(new Date(), "Asia/Seoul");
 
   return (
     // 본문 폭을 A4 인쇄 폭(186mm)과 같게 둬야 레이더가 종이 폭으로 그려짐
@@ -200,7 +194,7 @@ export default async function ApplicantPrintPage({
             {fitAvg100 == null ? (
               <HeaderStat label="직무적합 평균" value="미산출" muted />
             ) : (
-              <HeaderStat label="직무적합 평균" value={fitAvg100.toFixed(0)} unit="/ 100" accent />
+              <HeaderStat label="직무적합 평균" value={fitAvg100.toFixed(0)} unit=" / 100점" accent />
             )}
             {applicant.ai_detection !== undefined && (
               <HeaderStat
@@ -211,7 +205,7 @@ export default async function ApplicantPrintPage({
                 muted
               />
             )}
-            <HeaderStat label="상위 부서" text {...deptStat} />
+            <HeaderStat label="직군 적합도" text {...deptStat} />
             {papersFailed ? (
               <HeaderStat label="학술지 게재" value="불러오지 못하였습니다" muted />
             ) : (
@@ -219,7 +213,7 @@ export default async function ApplicantPrintPage({
                 label="학술지 게재"
                 value={String(papers.length)}
                 unit="건"
-                sub={papers.length > 0 ? `PDF ${analyzedPapers.length}/${papers.length}` : "이력 없음"}
+                sub={papers.length > 0 ? `PDF ${analyzedPapers.length} / ${papers.length}건` : "이력 없음"}
               />
             )}
           </div>
@@ -255,7 +249,7 @@ export default async function ApplicantPrintPage({
         {sourceFailed ? (
           <EmptyRow title="학력 · 이력">불러오지 못하였습니다.</EmptyRow>
         ) : timelineTotal === 0 ? (
-          <EmptyRow title="학력 · 이력">기재된 내용이 없습니다.</EmptyRow>
+          <EmptyRow title="학력 · 이력">학력·이력 정보가 없습니다(지원정보 엑셀 미등록).</EmptyRow>
         ) : (
           <Card
             title="학력 · 이력"
@@ -361,14 +355,14 @@ export default async function ApplicantPrintPage({
                 return order.map((g, gi) => (
                   <div key={g.qid} className={gi > 0 ? "pt-7 border-t border-[var(--line)]" : ""}>
                     <div className="print-head flex items-baseline gap-2.5 mb-3.5">
-                      <span className="inline-flex items-center justify-center shrink-0 h-[22px] px-2 rounded-md bg-[var(--p-50)] text-[var(--p-700)] text-[12px] font-bold tabular-nums">
-                        Q{String(g.qNum).padStart(2, "0")}
+                      <span className="inline-flex items-center justify-center shrink-0 h-[22px] px-2 rounded-[2px] border border-[var(--p-700)] bg-[var(--paper)] text-[var(--p-700)] text-[12px] font-bold tabular-nums">
+                        문항 {g.qNum}
                       </span>
                       <p className="text-[14px] font-medium text-[var(--ink-muted)] leading-[1.5] line-clamp-1">
                         {g.question}
                       </p>
                     </div>
-                    <div className="space-y-4 pl-3.5 border-l-2 border-[var(--line)]">
+                    <div className="space-y-4 pl-3.5">
                       {g.items.slice(0, PRINT_LIMIT.essayItemsPerQuestion).map((item) => (
                         <div
                           key={`${item.question_id}-${item.item_index ?? 0}`}
@@ -571,7 +565,7 @@ function HeaderStat({
         {/* 빈 받침이 칸마다 기준선을 위에서 26px 에 묶어, 글자 크기가 달라도 값과 보조 문구 줄이 맞음 */}
         <span aria-hidden className="inline-block h-[26px] w-0" />
         {value}
-        {unit && <span className="text-[13px] font-semibold text-[var(--ink-muted)] ml-1">{unit}</span>}
+        {unit && <span className="text-[13px] font-semibold text-[var(--ink-muted)]">{unit}</span>}
       </div>
       <div className="mt-1.5 min-h-[18px] text-[12px] text-[var(--ink-muted)] truncate max-w-[180px]">{sub}</div>
     </div>

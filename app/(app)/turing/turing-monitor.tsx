@@ -7,6 +7,7 @@ import { failReason, api, type TuringMetricsResponse, type TuringPeriod, type Tu
 import Overview, { AllMetrics, RiskList, RISK_LIMIT } from "./overview";
 import JobHistory from "./job-history";
 import LogTab, { type LogPick } from "./logs";
+import { formatDateTime } from "@/lib/format-date";
 
 // 기간 전체를 다시 세므로(90일 약 1초) 예전 10초보다 길게 둠
 const REFRESH_MS = 60000;
@@ -28,7 +29,7 @@ const PERIODS: { key: TuringPeriod; label: string }[] = [
   { key: "all", label: "전체" },
 ];
 
-const clock = (d: Date) => d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const clock = (d: Date) => d.toTimeString().slice(0, 8);
 
 export default function TuringMonitor({ initialTab, initialPeriod }: { initialTab: Tab; initialPeriod: TuringPeriod }) {
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -104,7 +105,7 @@ export default function TuringMonitor({ initialTab, initialPeriod }: { initialTa
   ].filter((f) => f.slot.error);
 
   return (
-    <div className="px-8 lg:px-12 py-9 max-w-[1400px] mx-auto fade-up">
+    <div className="px-6 lg:px-10 py-9 max-w-[1480px] mx-auto fade-up">
       <PageHeader
         eyebrow="AI 품질 점검"
         icon={Activity}
@@ -119,7 +120,7 @@ export default function TuringMonitor({ initialTab, initialPeriod }: { initialTa
                   type="button"
                   aria-pressed={p.key === period}
                   onClick={() => pickPeriod(p.key)}
-                  className={`px-3.5 h-9 text-[14px] border-l border-[var(--line)] first:border-l-0 transition ${p.key === period ? "bg-[var(--ink)] text-white font-semibold" : "bg-[var(--paper)] text-[var(--ink-2)] hover:bg-[var(--bg-2)]"}`}
+                  className={`px-3.5 h-9 text-[14px] border-l border-[var(--line)] first:border-l-0 transition ${p.key === period ? "bg-[var(--ink)] text-white" : "bg-[var(--paper)] text-[var(--ink-2)] hover:bg-[var(--bg-2)]"}`}
                 >
                   {p.label}
                 </button>
@@ -127,7 +128,7 @@ export default function TuringMonitor({ initialTab, initialPeriod }: { initialTa
             </div>
             {/* 기간을 바꿔 다시 불러오는 동안에도 자리를 남겨 버튼이 밀리지 않게 함 */}
             <span className={`tabular-nums ${data && m.at ? "" : "invisible"}`}>
-              {m.at ? m.at.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) : "오후 00:00"} 기준
+              {m.at ? formatDateTime(m.at) : "2026. 01. 01. 00:00"} 기준
             </span>
             <button onClick={() => void load()} className="btn-ghost inline-flex items-center gap-2">
               <RefreshCcw size={14} /> 새로고침
@@ -147,9 +148,10 @@ export default function TuringMonitor({ initialTab, initialPeriod }: { initialTa
             className={`h-12 px-5 -mb-px text-[16px] border-b-[3px] transition ${t.key === tab ? "border-[var(--ink)] text-[var(--ink)] font-semibold" : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"}`}
           >
             {t.label}
-            {t.key === "risks" && risks && (
-              <span className="ml-1.5 text-[13px] font-semibold tabular-nums text-[var(--ink-muted)]">
-                {risks.length}건{risks.length >= RISK_LIMIT && " 이상"}
+            {/* 건수를 불러오기 전에도 자리를 남겨 오른쪽 탭이 밀리지 않게 함 */}
+            {t.key === "risks" && (
+              <span className={`ml-1.5 text-[13px] font-semibold tabular-nums text-[var(--ink-muted)] ${risks ? "" : "invisible"}`}>
+                {risks ? <>{risks.length}건{risks.length >= RISK_LIMIT && " 이상"}</> : "0건"}
               </span>
             )}
           </button>
@@ -184,7 +186,7 @@ export default function TuringMonitor({ initialTab, initialPeriod }: { initialTa
         />
       )}
       {tab === "history" && <JobHistory data={data} state={state} />}
-      {tab === "logs" && <LogTab key={logPick ? `${logPick.job}:${logPick.applicant}` : "none"} data={data} pick={logPick} />}
+      {tab === "logs" && <LogTab key={logPick ? `${logPick.job}:${logPick.applicant}` : "none"} data={data} state={state} pick={logPick} />}
     </div>
   );
 }

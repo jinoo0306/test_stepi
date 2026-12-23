@@ -2,13 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X, ChevronDown, ChevronRight } from "lucide-react";
+import { X, ChevronDown, ChevronRight, Minus } from "lucide-react";
 import {
   type AxisResult,
   type ItemResult,
   type Evidence,
+  type Verdict,
   evidenceFor,
   formatScore100,
+  formatAxisScore,
   TALENT_SCORE_DISPLAY_MAX,
 } from "@/lib/talent-evaluation";
 import { useFocusTrap } from "@/lib/use-focus-trap";
@@ -27,26 +29,40 @@ import { useFocusTrap } from "@/lib/use-focus-trap";
  *    <main> 이 <aside> 뒤에 오므로 본문 글자가 패널 위로 올라옴.
  *    talent-select-modal.tsx 가 같은 이유로 포털을 씀
  *
- * --- N(판정 불가) 를 X 와 다르게 그리는 이유 ---
+ * --- N(판정 불가) 를 따로 묶어 접는 이유 ---
  *    N 은 분모에서 빠짐. 미충족이 아니라 판정 자체를 못 한 것임.
- *    회색으로 X 옆에 두면 둘이 섞여 보여, 점수가 왜 소수점인지 설명되지 않음
+ *    줄이 많으면 실제로 봐야 할 미충족이 묻히므로 맨 뒤에 회색으로 묶고 접을 수 있게 함
  */
+
+const VERDICT_LABEL = { O: "충족", X: "미충족", N: "판정 불가" } as const;
+const VERDICT_GROUPS = [["O", "충족"], ["X", "미충족"], ["U", "확인되지 않음"], ["N", "판정 불가"]] as const;
 
 export default function TalentEvidenceDrawer({
   axis,
   applicantId,
   onReport,
+  onOverride,
+  overrideError,
+  focusItemId,
   onClose,
 }: {
   axis: AxisResult;
   applicantId: string;
   /** "판정 틀림" 을 누르고 취소함 */
-  onReport: (item: ItemResult, reported: boolean) => void;
+  onReport?: (item: ItemResult, reported: boolean) => void;
+  /** 담당자가 판정을 바꿈. null 은 되돌리기 */
+  onOverride?: (item: ItemResult, verdict: Verdict | null) => void;
+  /** 판정 바꾸기가 실패한 문항과 까닭 */
+  overrideError?: { itemId: string; text: string } | null;
+  /** 처음부터 펼쳐 보일 문항(분석 결과 질문의 근거) */
+  focusItemId?: string | null;
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   // 펼쳐 놓은 문항. 여러 개를 동시에 열어 비교할 수 있어야 함
-  const [open, setOpen] = useState<string[]>([]);
+  const [open, setOpen] = useState<string[]>(focusItemId ? [focusItemId] : []);
+  // 사유를 바로 읽게 처음엔 펼쳐 둠
+  const [showN, setShowN] = useState(true);
 
   const toggle = useCallback((id: string) => {
     setOpen((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -64,6 +80,10 @@ export default function TalentEvidenceDrawer({
   // 초점을 패널 안에 가두고, 닫힐 때 눌렀던 자리로 돌려줌
   useFocusTrap(dialogRef);
 
+  useEffect(() => {
+    if (focusItemId) dialogRef.current?.querySelector(`[data-item="${CSS.escape(focusItemId)}"]`)?.scrollIntoView({ block: "start" });
+  }, [focusItemId]);
+
   // 패널이 떠 있는 동안 뒤쪽 페이지 스크롤을 잠금
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -75,9 +95,17 @@ export default function TalentEvidenceDrawer({
 
   if (typeof document === "undefined") return null;
 
-  // 계단 문항은 한 덩어리로 묶음. 같은 사실을 난이도로 나눈 것이라
-  // 흩어 놓으면 세 문항이 각각 다른 근거인 줄로 읽힘
-  const groups = groupByLadder(axis.items);
+  const row = (item: ItemResult) => (
+    <ItemRow
+      item={item}
+      applicantId={applicantId}
+      onReport={onReport}
+      onOverride={onOverride}
+      overrideError={overrideError?.itemId === item.item_id ? overrideError.text : null}
+      open={open.includes(item.item_id)}
+      onToggle={() => toggle(item.item_id)}
+    />
+  );
 
   return createPortal(
     <>
@@ -116,24 +144,20 @@ export default function TalentEvidenceDrawer({
 
                 </div>
                 <p className="mt-1 text-[13.5px] text-[var(--ink-muted)] tabular-nums">
-                  충족 {axis.o_count} · 미충족 {axis.x_count} · 판정 불가 {axis.n_count}
+                  충족 {axis.o_count} · 미충족 {axis.x_count - (axis.unfound_count ?? 0)}
+                  {axis.unfound_count !== undefined && ` · 확인되지 않음 ${axis.unfound_count}`} · 판정 불가 {axis.n_count}
                 </p>
               </div>
               <div className="flex shrink-0 items-start gap-3">
                 <div className="text-right">
                   <div className="serif text-[22.5px] leading-none tabular-nums text-[var(--ink)]">
-                    {axis.score === null ? "판정 불가" : formatScore100(axis.score)}
+                    {formatAxisScore(axis)}
                     {axis.score !== null && (
                       <span className="ml-1 text-[14.5px] text-[var(--ink-soft)]">
                         / {TALENT_SCORE_DISPLAY_MAX}
                       </span>
                     )}
                   </div>
-                  {axis.n_count > 0 && (
-                    <div className="mt-1.5 text-[12.5px] text-[var(--secondary-2)] tabular-nums">
-                      유효 {axis.effective_total}문항 기준
-                    </div>
-                  )}
                 </div>
                 <button
                   onClick={onClose}
@@ -147,8 +171,16 @@ export default function TalentEvidenceDrawer({
 
             {/* 점수가 왜 이 값인지 한 줄로 밝힘. 소수점이 붙은 이유가 여기 있음 */}
             <p className="mt-2.5 text-[13px] leading-[1.6] text-[var(--ink-muted)]">
-              {axis.score === null
+              {axis.unconfirmed
+                ? "지원서에서 충족을 확인한 문항이 없어 점수를 산출하지 않았습니다."
+                : axis.score_basis === null
+                ? "이 인재상에 판정이 끝나지 않은 문항이 있어 점수를 산출하지 않았습니다."
+                : axis.score === null
                 ? "판정 가능한 문항이 없어 점수를 산출하지 못하였습니다."
+                : axis.score_basis === "mix"
+                ? `문항 ${axis.items.length}개 중 ${axis.o_count}개를 충족하였습니다. 충족한 문항 수와 이 인재상의 판정을 마친 지원자 ${axis.peer_count}명 중 순위를 함께 반영하여 ${formatScore100(axis.score)}점입니다.`
+                : axis.score_basis === "count"
+                ? `문항 ${axis.items.length}개 중 ${axis.o_count}개를 충족하였습니다. 이 인재상의 판정을 마친 지원자가 5명 미만이어서 충족한 문항 수로만 계산한 점수는 ${formatScore100(axis.score)}점입니다.`
                 : axis.n_count > 0
                   ? `문항 ${axis.items.length}개 중 판정할 수 없는 ${axis.n_count}개는 계산에서 제외하였습니다. 나머지 ${axis.effective_total}개 중 ${axis.o_count}개를 충족하여 ${formatScore100(axis.score)}점입니다.`
                   : `문항 ${axis.items.length}개 중 ${axis.o_count}개를 충족하여 ${formatScore100(axis.score)}점입니다.`}
@@ -163,45 +195,60 @@ export default function TalentEvidenceDrawer({
 
           {/* --- 문항 목록: 서버 판정에 사용된 근거를 표시함 --- */}
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-            <ul className="space-y-2.5">
-              {groups.map((g) =>
-                g.ladder ? (
-                  // 계단 이름은 떨어져 있으면 겹칠 수 있으므로 첫 문항 id 를 key 로 씀
-                  <li key={g.items[0].item_id}>
-                    <div className="rounded-lg border border-[var(--line)] px-2.5 pt-2 pb-1">
-                      <div className="mb-1 px-1 text-[12px] font-medium tracking-wide text-[var(--ink-soft)]">
-                        {g.ladder} 단계
-                      </div>
+            <div className="space-y-4">
+              {VERDICT_GROUPS.map(([v, label]) => {
+                const items = axis.items.filter((i) => (i.unfound ? "U" : i.verdict) === v);
+                if (items.length === 0) return null;
+                const fold = v === "N";
+                const head = (
+                  <>
+                    <span className="shrink-0 font-semibold text-[var(--ink)]">{label}</span>
+                    <span className="h-px flex-1 bg-[var(--line-strong)]" />
+                    <span className="shrink-0 tabular-nums text-[var(--ink-muted)]">{items.length}개</span>
+                    {fold && (showN ? <ChevronDown size={15} className="shrink-0 text-[var(--ink-soft)]" /> : <ChevronRight size={15} className="shrink-0 text-[var(--ink-soft)]" />)}
+                  </>
+                );
+                return (
+                  <section key={v}>
+                    {fold ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowN((x) => !x)}
+                        aria-expanded={showN}
+                        className="flex w-full items-center gap-2.5 rounded px-1 py-1 text-left text-[13.5px] transition hover:bg-[var(--bg-2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--secondary)]"
+                      >
+                        {head}
+                      </button>
+                    ) : (
+                      <h4 className="flex items-center gap-2.5 px-1 py-1 text-[13.5px]">{head}</h4>
+                    )}
+                    {(!fold || showN) && (
                       <ul>
-                        {g.items.map((item) => (
-                          <li key={item.item_id}>
-                            <ItemRow
-                              item={item}
-                              applicantId={applicantId}
-                              onReport={onReport}
-                              open={open.includes(item.item_id)}
-                              onToggle={() => toggle(item.item_id)}
-                            />
-                          </li>
-                        ))}
+                        {groupByLadder(items).map((g) =>
+                          g.ladder ? (
+                            // 계단 문항은 한 덩어리로 묶음. 흩어 놓으면 각각 다른 근거인 줄로 읽힘
+                            <li key={g.items[0].item_id}>
+                              <div className="my-1 rounded-lg border border-[var(--line)] px-2.5 pt-2 pb-1">
+                                <div className="mb-1 px-1 text-[12px] font-medium tracking-wide text-[var(--ink-soft)]">
+                                  {g.ladder} 단계
+                                </div>
+                                <ul>
+                                  {g.items.map((item) => (
+                                    <li key={item.item_id}>{row(item)}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            </li>
+                          ) : (
+                            g.items.map((item) => <li key={item.item_id}>{row(item)}</li>)
+                          ),
+                        )}
                       </ul>
-                    </div>
-                  </li>
-                ) : (
-                  g.items.map((item) => (
-                    <li key={item.item_id}>
-                      <ItemRow
-                        item={item}
-                        applicantId={applicantId}
-                        onReport={onReport}
-                        open={open.includes(item.item_id)}
-                        onToggle={() => toggle(item.item_id)}
-                      />
-                    </li>
-                  ))
-                ),
-              )}
-            </ul>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
           </div>
 
         </div>
@@ -226,22 +273,24 @@ function groupByLadder(items: ItemResult[]): Array<{ ladder: string | null; item
   return out;
 }
 
-/** 판정 표시. 테두리 없이 글자만, O 초록 · X 적색 · N 주황 단색 */
-function VerdictBadge({ verdict }: { verdict: ItemResult["verdict"] }) {
+/** 판정 표시. 테두리 없이 글자만, O 초록 · X 적색, N 은 회색 줄표 */
+function VerdictBadge({ verdict: given, unfound }: { verdict: ItemResult["verdict"]; unfound?: boolean }) {
+  // 확인되지 않음은 붉은 X 로 그리면 불합격처럼 읽혀 판정 불가와 같은 회색 줄로 그림
+  const verdict = unfound ? "N" : given;
   const style =
     verdict === "O"
       ? "text-[var(--good)]"
       : verdict === "X"
         ? "text-[var(--bad)]"
-        : "text-[var(--s-700)]";
+        : "text-[var(--ink-muted)]";
   return (
     // role 없는 span 의 aria-label 은 스크린리더가 무시하고 "O" 를 그대로 읽음
     <span
       role="img"
-      aria-label={verdict === "O" ? "충족" : verdict === "X" ? "미충족" : "판정 불가"}
+      aria-label={unfound ? "확인되지 않음" : verdict === "O" ? "충족" : verdict === "X" ? "미충족" : "판정 불가"}
       className={`mt-[1px] inline-flex h-[21px] w-[21px] shrink-0 items-center justify-center text-[16px] font-extrabold ${style}`}
     >
-      <span aria-hidden="true">{verdict}</span>
+      {verdict === "N" ? <Minus size={16} strokeWidth={2.5} aria-hidden="true" /> : <span aria-hidden="true">{verdict}</span>}
     </span>
   );
 }
@@ -250,39 +299,51 @@ function ItemRow({
   item,
   applicantId,
   onReport,
+  onOverride,
+  overrideError,
   open,
   onToggle,
 }: {
   item: ItemResult;
   applicantId: string;
-  onReport: (item: ItemResult, reported: boolean) => void;
+  onReport?: (item: ItemResult, reported: boolean) => void;
+  onOverride?: (item: ItemResult, verdict: Verdict | null) => void;
+  overrideError: string | null;
   open: boolean;
   onToggle: () => void;
 }) {
   const review = item.flags.includes("judgment_boundary");
+  const pending = item.judged_by === "pending";
+  // 판정 불가는 펼치지 않아도 왜 못 했는지 보이게 사유를 줄에 적음
+  const why = item.verdict === "N" ? item.reason : null;
+  const meta = why || pending || item.overridden || item.reported || review || item.flags.includes("date_calc") || item.flags.includes("data_sparse");
   // 근거는 펼칠 때만 만듦. 34유형 전부를 미리 만들면 대부분 버려짐
   const evidence = useMemo(
     () => (open ? evidenceFor(applicantId, item) : []),
     [open, applicantId, item],
   );
   return (
-    <div className="border-b border-[var(--line)] last:border-b-0">
+    <div data-item={item.item_id} className="border-b border-[var(--line)] last:border-b-0">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="flex w-full items-start gap-2.5 rounded px-1 py-2.5 text-left transition hover:bg-[var(--bg-2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--secondary)]"
+        className="flex w-full items-start gap-2.5 rounded px-1 py-1.5 text-left transition hover:bg-[var(--bg-2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--secondary)]"
       >
-        <VerdictBadge verdict={item.verdict} />
+        <VerdictBadge verdict={item.verdict} unfound={item.unfound} />
         <span className="min-w-0 flex-1">
           <span className="block text-[14.5px] leading-[1.55] text-[var(--ink)]">{item.question}</span>
-          <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[var(--ink-soft)]">
-            <span>{item.judged_by === "code" ? "규칙 판정" : item.judged_by === "pending" ? "판정 대기" : "AI 판정"}</span>
-            {item.reported && <span className="text-[var(--bad)]">판정 틀림</span>}
-            {review && <span className="text-[var(--secondary-2)]">검토 권장</span>}
-            {item.flags.includes("date_calc") && <span>날짜 계산</span>}
-            {item.flags.includes("data_sparse") && <span>자료 부족</span>}
-          </span>
+          {meta && (
+            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[var(--ink-soft)]">
+              {why && <span>{why}</span>}
+              {pending && !item.overridden && <span>판정 대기</span>}
+              {item.overridden && <span className="font-semibold text-[var(--ink)]">담당자 변경 (AI 판정 {VERDICT_LABEL[item.ai_verdict ?? "N"]})</span>}
+              {item.reported && <span className="text-[var(--bad)]">판정 틀림</span>}
+              {review && <span className="text-[var(--secondary-2)]">검토 권장</span>}
+              {item.flags.includes("date_calc") && <span>날짜 계산</span>}
+              {item.flags.includes("data_sparse") && <span>자료 부족</span>}
+            </span>
+          )}
         </span>
         {open ? (
           <ChevronDown size={15} className="mt-1 shrink-0 text-[var(--ink-soft)]" />
@@ -318,7 +379,7 @@ function ItemRow({
             </Field>
           )}
 
-          {item.verdict === "X" && (
+          {item.verdict === "X" && !item.overridden && (
             <Field label="판정">
               <p className="text-[13.5px] leading-[1.65] text-[var(--ink-2)]">
                 조건을 충족하는 근거를 찾지 못하였습니다.
@@ -332,17 +393,49 @@ function ItemRow({
             </Field>
           )}
 
-          {item.judged_by === "ai" && (
-            <button
-              type="button"
-              aria-pressed={!!item.reported}
-              onClick={() => onReport(item, !item.reported)}
-              className={`rounded border px-2.5 py-1 text-[12.5px] transition hover:bg-[var(--bg-2)] ${
-                item.reported ? "border-[var(--bad)] font-semibold text-[var(--bad)]" : "border-[var(--line-strong)] text-[var(--ink-muted)]"
-              }`}
-            >
-              판정 틀림
-            </button>
+          {item.judged_by === "ai" && (onOverride || onReport) && (
+            <Field label="판정 바꾸기">
+              <div className="flex flex-wrap gap-1.5">
+                {onOverride && (["O", "X", "N"] as const).map((v) => {
+                  const on = !!item.overridden && item.verdict === v;
+                  return (
+                    <button
+                      key={v}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => onOverride(item, on ? null : v)}
+                      className={`rounded border px-2.5 py-1 text-[12.5px] transition hover:bg-[var(--bg-2)] ${
+                        on ? "border-[var(--ink)] font-semibold text-[var(--ink)]" : "border-[var(--line-strong)] text-[var(--ink-muted)]"
+                      }`}
+                    >
+                      {VERDICT_LABEL[v]}
+                    </button>
+                  );
+                })}
+                {onReport && (
+                  <button
+                    type="button"
+                    aria-pressed={!!item.reported}
+                    onClick={() => onReport(item, !item.reported)}
+                    className={`rounded border px-2.5 py-1 text-[12.5px] transition hover:bg-[var(--bg-2)] ${
+                      item.reported ? "border-[var(--bad)] font-semibold text-[var(--bad)]" : "border-[var(--line-strong)] text-[var(--ink-muted)]"
+                    }`}
+                  >
+                    판정 틀림
+                  </button>
+                )}
+                {onOverride && item.overridden && (
+                  <button
+                    type="button"
+                    onClick={() => onOverride(item, null)}
+                    className="rounded px-2.5 py-1 text-[12.5px] text-[var(--ink-muted)] underline transition hover:text-[var(--ink)]"
+                  >
+                    AI 판정으로 되돌리기
+                  </button>
+                )}
+              </div>
+              {overrideError && <p role="alert" className="mt-1.5 text-[12.5px] leading-[1.6] text-[var(--bad)]">{overrideError}</p>}
+            </Field>
           )}
         </div>
       )}
@@ -358,6 +451,13 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     </div>
   );
 }
+
+/** 인용 근거 이름표. 지원정보 엑셀 머리글의 묶음 이름(백엔드 talent_ai_judge._TABLES)과 같음 */
+const EV_LABEL: Record<Evidence["type"], string> = {
+  education: "학력", career: "경력", paper: "논문", papers: "논문", essay: "자기소개서",
+  certificates: "자격증", languages: "공인 외국어시험", projects: "연구과제 참여",
+  books: "저서 및 기타", theses: "학위논문", skills: "경력사항과 보유기술",
+};
 
 /**
  * 근거는 종류마다 다르게 보여줌.
@@ -379,11 +479,11 @@ function EvidenceView({ ev }: { ev: Evidence }) {
   }
 
   if (ev.quote) {
-    // AI 판정이 댄 학력·경력·논문 줄
+    // AI 판정이 댄 학력·경력·논문·그 밖의 지원정보 줄
     return (
       <div className="rounded border border-[var(--line)] px-2.5 py-2">
         <p className="text-[13.5px] leading-[1.55] text-[var(--ink)]">{ev.quote}</p>
-        <p className="mt-1 text-[12px] text-[var(--ink-soft)]">{ev.type === "education" ? "학력" : ev.type === "career" ? "경력" : "논문"}</p>
+        <p className="mt-1 text-[12px] text-[var(--ink-soft)]">{EV_LABEL[ev.type]}</p>
       </div>
     );
   }
